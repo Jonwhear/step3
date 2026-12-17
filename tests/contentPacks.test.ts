@@ -58,6 +58,57 @@ function samplePackCase(code = "PACK-CASE-001") {
   };
 }
 
+/**
+ * A case carrying one of everything, so the import is checked against the
+ * whole authoring shape rather than a header and a single prompt.
+ */
+function fullPackCase(code = "PACK-FULL-001") {
+  return {
+    ...samplePackCase(code),
+    findings: [
+      {
+        category: "VITAL",
+        label: "Blood pressure",
+        value: "82/50",
+        units: "mm Hg",
+        initiallyVisible: true,
+        clinicalRole: "KEY_POSITIVE",
+      },
+      {
+        category: "HISTORY",
+        label: "Chest pain",
+        value: "Absent",
+        clinicalRole: "KEY_NEGATIVE",
+      },
+    ],
+    labs: [{ labCode: "WBC", value: "14.2", collectedLabel: "Hospital day 1" }],
+    imaging: [
+      {
+        studyName: "Chest radiograph",
+        modality: "XRAY",
+        impression: "No acute cardiopulmonary process.",
+      },
+    ],
+    problems: [
+      {
+        label: "Synthetic problem",
+        isPrimary: true,
+        options: [
+          { label: "The appropriate plan item", classification: "REQUIRED" },
+          { label: "An unnecessary plan item", classification: "UNNECESSARY" },
+        ],
+      },
+    ],
+    actionRules: [
+      {
+        actionCode: "ORDER_CBC",
+        classification: "REQUIRED",
+        resultText: "WBC 14.2 K/µL.",
+      },
+    ],
+  };
+}
+
 function packV2(cases = [samplePackCase()]) {
   return {
     manifest: {
@@ -243,6 +294,255 @@ describe("pack import", () => {
       .all();
     expect(demoCases.length).toBe(20);
     expect(demoCases.every((c) => c.status === "PUBLISHED")).toBe(true);
+  });
+});
+
+describe("pack import writes the whole case, not just its header", () => {
+  /** Every child row belonging to an imported case, by table. */
+  function childrenOf(caseCode: string) {
+    const caseId = `case:${caseCode}`;
+    const problems = ctx.db
+      .select()
+      .from(schema.caseProblem)
+      .where(eq(schema.caseProblem.caseId, caseId))
+      .all();
+    return {
+      concepts: ctx.db
+        .select()
+        .from(schema.caseConcept)
+        .where(eq(schema.caseConcept.caseId, caseId))
+        .all(),
+      findings: ctx.db
+        .select()
+        .from(schema.caseFinding)
+        .where(eq(schema.caseFinding.caseId, caseId))
+        .all(),
+      labs: ctx.db
+        .select()
+        .from(schema.caseLabResult)
+        .where(eq(schema.caseLabResult.caseId, caseId))
+        .all(),
+      imaging: ctx.db
+        .select()
+        .from(schema.caseImagingResult)
+        .where(eq(schema.caseImagingResult.caseId, caseId))
+        .all(),
+      problems,
+      options: problems.flatMap((p) =>
+        ctx.db
+          .select()
+          .from(schema.caseProblemOption)
+          .where(eq(schema.caseProblemOption.problemId, p.id))
+          .all(),
+      ),
+      actionRules: ctx.db
+        .select()
+        .from(schema.caseActionRule)
+        .where(eq(schema.caseActionRule.caseId, caseId))
+        .all(),
+      prompts: ctx.db
+        .select()
+        .from(schema.casePrompt)
+        .where(eq(schema.casePrompt.caseId, caseId))
+        .all(),
+    };
+  }
+
+  it("writes prompts, so an imported patient is actually playable", () => {
+    const result = importPack(ctx.db, packV2([fullPackCase()]));
+    expect(result.ok).toBe(true);
+
+    const prompts = childrenOf("PACK-FULL-001").prompts;
+    expect(prompts.length).toBe(1);
+    expect(prompts[0]?.promptText).toMatch(/next best step/);
+    // The answer configuration has to survive, or the prompt cannot be scored.
+    expect(JSON.parse(prompts[0]?.answerConfigJson ?? "{}")).toMatchObject({
+      kind: "MULTIPLE_CHOICE",
+      correctKey: "a",
+    });
+    expect(result.imported.prompts).toBe(1);
+  });
+
+  it("writes the chart: findings, labs, imaging, problems and rules", () => {
+    const result = importPack(ctx.db, packV2([fullPackCase()]));
+    const children = childrenOf("PACK-FULL-001");
+
+    expect(children.findings.length).toBe(2);
+    expect(children.labs.length).toBe(1);
+    expect(children.imaging.length).toBe(1);
+    expect(children.problems.length).toBe(1);
+    expect(children.options.length).toBe(2);
+    expect(children.actionRules.length).toBe(1);
+    expect(children.concepts.length).toBe(1);
+
+    expect(result.imported).toMatchObject({
+      findings: 2,
+      labResults: 1,
+      imagingStudies: 1,
+      problems: 1,
+      actionRules: 1,
+    });
+  });
+
+  it("preserves authored ordering and clinical roles", () => {
+    importPack(ctx.db, packV2([fullPackCase()]));
+    const findings = childrenOf("PACK-FULL-001").findings.sort(
+      (a, b) => a.displayOrder - b.displayOrder,
+    );
+
+    expect(findings.map((f) => f.label)).toEqual(["Blood pressure", "Chest pain"]);
+    expect(findings.map((f) => f.clinicalRole)).toEqual(["KEY_POSITIVE", "KEY_NEGATIVE"]);
+    expect(findings[0]?.initiallyVisible).toBe(true);
+    // Unset by the author: the display layer derives the real flag.
+    expect(findings[1]?.initiallyVisible).toBe(false);
+  });
+
+  it("resolves a lab reference to the central library", () => {
+    importPack(ctx.db, packV2([fullPackCase()]));
+    const lab = childrenOf("PACK-FULL-001").labs[0];
+
+    expect(lab?.labDefinitionId).toBe("lab:WBC");
+    expect(lab?.value).toBe("14.2");
+  });
+
+  it("replaces children on re-import instead of stacking a second chart", () => {
+    importPack(ctx.db, packV2([fullPackCase()]));
+    const corrected = fullPackCase();
+    corrected.findings = corrected.findings.slice(0, 1);
+
+    const second = importPack(ctx.db, packV2([corrected]));
+    expect(second.ok).toBe(true);
+
+    const children = childrenOf("PACK-FULL-001");
+    expect(children.findings.length).toBe(1);
+    expect(children.prompts.length).toBe(1);
+    expect(children.options.length).toBe(2);
+  });
+
+  it("round-trips the demo pack with its prompts intact", () => {
+    const exported = exportPack(ctx.db, { packId: DEMO_PACK_ID });
+    exported.manifest.packId = "round-trip-pack";
+    const source = exported.content.cases.find((c) => c.prompts.length > 0);
+    expect(source).toBeTruthy();
+
+    const result = importPack(ctx.db, JSON.parse(JSON.stringify(exported)));
+    expect(result.ok).toBe(true);
+    expect(result.imported.prompts).toBeGreaterThan(0);
+    expect(childrenOf(source!.code).prompts.length).toBe(source!.prompts.length);
+  });
+});
+
+describe("pack import rejects references it cannot resolve", () => {
+  it("names an unknown laboratory code and writes nothing", () => {
+    const broken = fullPackCase();
+    broken.labs = [{ labCode: "NOT_A_LAB", value: "1", collectedLabel: "" }];
+
+    const before = ctx.db.select().from(schema.caseTemplate).all().length;
+    const result = importPack(ctx.db, packV2([broken]));
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toMatch(/NOT_A_LAB/);
+    expect(result.error).toMatch(/laboratory library/i);
+    expect(ctx.db.select().from(schema.caseTemplate).all().length).toBe(before);
+  });
+
+  it("names an unknown concept code and writes nothing", () => {
+    const broken = fullPackCase();
+    broken.concepts = [{ code: "NOPE.MISSING.01", weight: 1 }];
+
+    const before = ctx.db.select().from(schema.caseTemplate).all().length;
+    const result = importPack(ctx.db, packV2([broken]));
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toMatch(/NOPE\.MISSING\.01/);
+    expect(ctx.db.select().from(schema.caseTemplate).all().length).toBe(before);
+  });
+
+  it("accepts a reference that the same pack supplies", () => {
+    const pack = packV2([fullPackCase()]);
+    pack.content.cases[0]!.concepts = [{ code: "NEW.CONCEPT.01", weight: 1 }];
+    pack.content.concepts = [
+      {
+        code: "NEW.CONCEPT.01",
+        name: "A concept arriving with its own pack",
+        specialty: "Internal Medicine",
+        topic: "Cardiology",
+      },
+    ];
+
+    const result = importPack(ctx.db, pack);
+    expect(result.ok).toBe(true);
+    expect(result.imported.concepts).toBe(1);
+  });
+});
+
+describe("pack import keeps provenance", () => {
+  function packWithProvenance() {
+    const pack = packV2([fullPackCase()]);
+    pack.content.sources = [
+      {
+        code: "SRC-TEST-001",
+        sourceType: "UWORLD",
+        title: "Synthetic source for the import test",
+        sourceIdentifier: "Item 1",
+        fragments: [{ label: "Stem", rawText: "A synthetic question stem." }],
+      },
+    ];
+    pack.content.learningPoints = [
+      {
+        code: "LP-TEST-001",
+        title: "A synthetic teaching point",
+        sourceCode: "SRC-TEST-001",
+        sourceFragmentIndex: 0,
+        caseCodes: ["PACK-FULL-001"],
+      },
+    ];
+    return pack;
+  }
+
+  it("imports sources with their fragments", () => {
+    const result = importPack(ctx.db, packWithProvenance());
+    expect(result.ok).toBe(true);
+    expect(result.imported.sources).toBe(1);
+
+    const source = ctx.db
+      .select()
+      .from(schema.contentSource)
+      .where(eq(schema.contentSource.id, "source:SRC-TEST-001"))
+      .get();
+    expect(source?.sourceType).toBe("UWORLD");
+    expect(source?.isDemo).toBe(false);
+
+    const fragments = ctx.db
+      .select()
+      .from(schema.sourceFragment)
+      .where(eq(schema.sourceFragment.contentSourceId, "source:SRC-TEST-001"))
+      .all();
+    expect(fragments.length).toBe(1);
+    expect(fragments[0]?.rawText).toBe("A synthetic question stem.");
+  });
+
+  it("links a learning point to its source and to the case that tests it", () => {
+    importPack(ctx.db, packWithProvenance());
+
+    const point = ctx.db
+      .select()
+      .from(schema.learningPoint)
+      .where(eq(schema.learningPoint.code, "LP-TEST-001"))
+      .get();
+    expect(point?.contentSourceId).toBe("source:SRC-TEST-001");
+    expect(point?.sourceFragmentId).toBe("frg_source:SRC-TEST-001_0");
+    // Imported content is unreviewed here, like the cases it arrives with.
+    expect(point?.reviewStatus).toBe("UNREVIEWED");
+
+    const mappings = ctx.db
+      .select()
+      .from(schema.learningPointMapping)
+      .where(eq(schema.learningPointMapping.learningPointId, "lp:LP-TEST-001"))
+      .all();
+    expect(mappings.some((m) => m.entityType === "CASE")).toBe(true);
+    // The prompt mapping is what turns "in a patient" into "actually tested".
+    expect(mappings.some((m) => m.entityType === "CASE_PROMPT")).toBe(true);
   });
 });
 

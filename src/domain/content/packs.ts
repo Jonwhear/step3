@@ -14,7 +14,7 @@
  */
 
 import { z } from "zod";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import {
   caseTemplateSchema,
   conceptSchema,
@@ -446,8 +446,74 @@ export interface ImportResult {
     labDefinitions: number;
     cases: number;
     lectures: number;
+    /* Case children. A case without these imports as an empty shell. */
+    findings: number;
+    labResults: number;
+    imagingStudies: number;
+    problems: number;
+    actionRules: number;
+    prompts: number;
+    sources: number;
+    learningPoints: number;
   };
   packId?: string;
+}
+
+const EMPTY_IMPORT_COUNTS: ImportResult["imported"] = {
+  concepts: 0,
+  actions: 0,
+  labDefinitions: 0,
+  cases: 0,
+  lectures: 0,
+  findings: 0,
+  labResults: 0,
+  imagingStudies: 0,
+  problems: 0,
+  actionRules: 0,
+  prompts: 0,
+  sources: 0,
+  learningPoints: 0,
+};
+
+/**
+ * Codes a case points at that must already exist, or arrive in the same pack.
+ *
+ * Checked before the transaction opens so an unresolvable reference is reported
+ * as a sentence the author can act on, rather than surfacing as a rolled-back
+ * constraint error. These columns carry no SQL foreign key, so without this a
+ * bad code would import silently and only fail in front of a learner.
+ */
+function findUnresolvedReferences(db: Db, pack: ContentPackFile): string[] {
+  const problems: string[] = [];
+
+  const conceptCodes = new Set(pack.content.concepts.map((c) => c.code));
+  for (const row of db.select({ code: t.concept.code }).from(t.concept).all()) {
+    conceptCodes.add(row.code);
+  }
+
+  const labCodes = new Set(pack.content.labDefinitions.map((l) => l.code));
+  for (const row of db.select({ code: t.labDefinition.code }).from(t.labDefinition).all()) {
+    labCodes.add(row.code);
+  }
+
+  for (const c of pack.content.cases) {
+    for (const link of c.concepts) {
+      if (!conceptCodes.has(link.code)) {
+        problems.push(
+          `Case "${c.code}" references concept "${link.code}", which is neither in this pack nor already installed.`,
+        );
+      }
+    }
+    for (const lab of c.labs) {
+      if (!labCodes.has(lab.labCode)) {
+        problems.push(
+          `Case "${c.code}" references laboratory code "${lab.labCode}", which is neither in this pack nor in the laboratory library.`,
+        );
+      }
+    }
+  }
+
+  return problems;
 }
 
 /**
@@ -458,11 +524,21 @@ export interface ImportResult {
  * installation must not walk straight onto a learner's service (spec §7).
  */
 export function importPack(db: Db, raw: unknown): ImportResult {
-  const empty = { concepts: 0, actions: 0, labDefinitions: 0, cases: 0, lectures: 0 };
+  const empty = { ...EMPTY_IMPORT_COUNTS };
   const inspection = summarisePack(db, raw);
   if (!inspection.ok) return { ok: false, error: inspection.error, imported: empty };
 
   const { pack } = inspection;
+
+  const unresolved = findUnresolvedReferences(db, pack);
+  if (unresolved.length) {
+    return {
+      ok: false,
+      error: `Nothing was imported. ${unresolved.join(" ")}`,
+      imported: empty,
+    };
+  }
+
   const counts = { ...empty };
 
   try {
@@ -585,6 +661,178 @@ export function importPack(db: Db, raw: unknown): ImportResult {
           })
           .run();
         counts.cases += 1;
+
+        /*
+         * Case children (spec §13-16, §21). A case is nothing without these:
+         * importing only the header row produced a patient with no prompts,
+         * no chart and no labs.
+         *
+         * Replaced wholesale, like the seeder does, so re-importing a corrected
+         * pack updates a case rather than layering a second copy of its chart
+         * on top of the first. Row ids and ordering mirror `seedDemoContent`
+         * exactly; the two writers should be folded together rather than
+         * allowed to drift.
+         */
+        tx.delete(t.caseConcept).where(eq(t.caseConcept.caseId, caseId)).run();
+        tx.delete(t.caseFinding).where(eq(t.caseFinding.caseId, caseId)).run();
+        tx.delete(t.caseActionRule).where(eq(t.caseActionRule.caseId, caseId)).run();
+        tx.delete(t.casePrompt).where(eq(t.casePrompt.caseId, caseId)).run();
+        tx.delete(t.caseLabResult).where(eq(t.caseLabResult.caseId, caseId)).run();
+        tx.delete(t.caseImagingResult).where(eq(t.caseImagingResult.caseId, caseId)).run();
+
+        const existingProblemIds = tx
+          .select({ id: t.caseProblem.id })
+          .from(t.caseProblem)
+          .where(eq(t.caseProblem.caseId, caseId))
+          .all()
+          .map((r) => r.id);
+        if (existingProblemIds.length) {
+          tx.delete(t.caseProblemOption)
+            .where(inArray(t.caseProblemOption.problemId, existingProblemIds))
+            .run();
+        }
+        tx.delete(t.caseProblem).where(eq(t.caseProblem.caseId, caseId)).run();
+
+        for (const link of caseInput.concepts) {
+          tx.insert(t.caseConcept)
+            .values({
+              caseId,
+              conceptId: `concept:${link.code}`,
+              weight: link.weight,
+            })
+            .run();
+        }
+
+        caseInput.findings.forEach((finding, index) => {
+          tx.insert(t.caseFinding)
+            .values({
+              id: `${caseId}:finding:${index}`,
+              caseId,
+              category: finding.category,
+              label: finding.label,
+              value: finding.value,
+              units: finding.units ?? null,
+              referenceRange: finding.referenceRange ?? null,
+              triggerActionCode: finding.triggerActionCode ?? null,
+              initiallyVisible: finding.initiallyVisible,
+              displayOrder: index,
+              clinicalRole: finding.clinicalRole,
+            })
+            .run();
+          counts.findings += 1;
+        });
+
+        caseInput.labs.forEach((lab, index) => {
+          tx.insert(t.caseLabResult)
+            .values({
+              id: `${caseId}:lab:${index}`,
+              caseId,
+              labDefinitionId: `lab:${lab.labCode}`,
+              value: lab.value,
+              // Left NORMAL when unset: the display layer derives the real flag
+              // from the central range, so it can never disagree with it.
+              flag: lab.flag ?? "NORMAL",
+              triggerActionCode: lab.triggerActionCode ?? null,
+              collectedLabel: lab.collectedLabel,
+              clinicalRole: lab.clinicalRole,
+              displayOrder: index,
+            })
+            .run();
+          counts.labResults += 1;
+        });
+
+        caseInput.imaging.forEach((study, index) => {
+          tx.insert(t.caseImagingResult)
+            .values({
+              id: `${caseId}:imaging:${index}`,
+              caseId,
+              studyName: study.studyName,
+              modality: study.modality,
+              performedLabel: study.performedLabel,
+              impression: study.impression,
+              findingsText: study.findingsText,
+              triggerActionCode: study.triggerActionCode ?? null,
+              imageAssetPath: study.imageAssetPath ?? null,
+              thumbnailAssetPath: study.thumbnailAssetPath ?? null,
+              clinicalRole: study.clinicalRole,
+              displayOrder: index,
+            })
+            .run();
+          counts.imagingStudies += 1;
+        });
+
+        caseInput.problems.forEach((problem, pIndex) => {
+          const problemId = `${caseId}:problem:${pIndex}`;
+          tx.insert(t.caseProblem)
+            .values({
+              id: problemId,
+              caseId,
+              label: problem.label,
+              assessmentText: problem.assessmentText,
+              isPrimary: problem.isPrimary,
+              isExpected: problem.isExpected,
+              conceptId: problem.conceptCode ? `concept:${problem.conceptCode}` : null,
+              displayOrder: pIndex,
+            })
+            .run();
+          counts.problems += 1;
+
+          problem.options.forEach((option, oIndex) => {
+            tx.insert(t.caseProblemOption)
+              .values({
+                id: `${problemId}:option:${oIndex}`,
+                problemId,
+                label: option.label,
+                classification: option.classification,
+                actionCode: option.actionCode ?? null,
+                feedbackText: option.feedbackText,
+                conceptId: option.conceptCode ? `concept:${option.conceptCode}` : null,
+                displayOrder: oIndex,
+              })
+              .run();
+          });
+        });
+
+        for (const rule of caseInput.actionRules) {
+          tx.insert(t.caseActionRule)
+            .values({
+              id: `${caseId}:rule:${rule.actionCode}`,
+              caseId,
+              actionCode: rule.actionCode,
+              classification: rule.classification,
+              resultText: rule.resultText,
+              feedbackText: rule.feedbackText,
+              conceptId: rule.conceptCode ? `concept:${rule.conceptCode}` : null,
+            })
+            .run();
+          counts.actionRules += 1;
+        }
+
+        // Sequence numbers are assigned per stage in declaration order.
+        const stageCounters = new Map<string, number>();
+        caseInput.prompts.forEach((prompt, index) => {
+          const seq = stageCounters.get(prompt.stage) ?? 0;
+          stageCounters.set(prompt.stage, seq + 1);
+          tx.insert(t.casePrompt)
+            .values({
+              id: `${caseId}:prompt:${index}`,
+              caseId,
+              stage: prompt.stage,
+              sequence: seq,
+              promptText: prompt.promptText,
+              responseType: prompt.responseType,
+              answerConfigJson: JSON.stringify(prompt.answerConfig),
+              correctFeedback: prompt.correctFeedback,
+              incorrectFeedback: prompt.incorrectFeedback,
+              conceptId: prompt.conceptCode ? `concept:${prompt.conceptCode}` : null,
+              whyCorrect: prompt.whyCorrect,
+              whyOthersWrong: prompt.whyOthersWrong,
+              caseEvidence: prompt.caseEvidence,
+              detailedExplanation: prompt.detailedExplanation,
+            })
+            .run();
+          counts.prompts += 1;
+        });
       }
 
       for (const lectureInput of pack.content.lectures) {
@@ -606,6 +854,169 @@ export function importPack(db: Db, raw: unknown): ImportResult {
           .onConflictDoNothing()
           .run();
         counts.lectures += 1;
+      }
+
+      /*
+       * Sources and learning points (spec §8-10). These carry the provenance
+       * of imported material — which question or guideline a patient came from
+       * — so dropping them would leave content in the library that cannot be
+       * traced back to anything.
+       */
+      for (const source of pack.content.sources) {
+        const sourceId = `source:${source.code}`;
+        tx.insert(t.contentSource)
+          .values({
+            id: sourceId,
+            sourceType: source.sourceType,
+            title: source.title,
+            sourceIdentifier: source.sourceIdentifier,
+            section: source.section,
+            subsection: source.subsection,
+            notes: source.notes,
+            version: source.version,
+            isDemo: false,
+            packId: pack.manifest.packId,
+            createdAt: nowIso(),
+            updatedAt: nowIso(),
+          })
+          .onConflictDoUpdate({
+            target: t.contentSource.id,
+            set: {
+              title: source.title,
+              sourceIdentifier: source.sourceIdentifier,
+              section: source.section,
+              subsection: source.subsection,
+              notes: source.notes,
+              updatedAt: nowIso(),
+            },
+          })
+          .run();
+        counts.sources += 1;
+
+        source.fragments.forEach((fragment, index) => {
+          tx.insert(t.sourceFragment)
+            .values({
+              id: `frg_${sourceId}_${index}`,
+              contentSourceId: sourceId,
+              fragmentIndex: index,
+              label: fragment.label,
+              rawText: fragment.rawText,
+              normalizedText: fragment.rawText.toLowerCase().replace(/\s+/g, " ").trim(),
+              createdAt: nowIso(),
+              updatedAt: nowIso(),
+            })
+            .onConflictDoUpdate({
+              target: t.sourceFragment.id,
+              set: { label: fragment.label, rawText: fragment.rawText, updatedAt: nowIso() },
+            })
+            .run();
+        });
+      }
+
+      for (const point of pack.content.learningPoints) {
+        const pointId = `lp:${point.code}`;
+        const sourceId = point.sourceCode ? `source:${point.sourceCode}` : null;
+        tx.insert(t.learningPoint)
+          .values({
+            id: pointId,
+            code: point.code,
+            title: point.title,
+            description: point.description,
+            specialty: point.specialty,
+            topic: point.topic,
+            importance: point.importance,
+            contentSourceId: sourceId,
+            sourceFragmentId:
+              sourceId && point.sourceFragmentIndex !== undefined
+                ? `frg_${sourceId}_${point.sourceFragmentIndex}`
+                : null,
+            status: "UNPROCESSED",
+            // Unreviewed for the same reason imported cases arrive as DRAFT:
+            // review is a decision made in this installation (spec §7).
+            reviewStatus: "UNREVIEWED",
+            canonicalLearningPointId: null,
+            isCanonical: true,
+            packId: pack.manifest.packId,
+            isDemo: false,
+            createdAt: nowIso(),
+            updatedAt: nowIso(),
+          })
+          .onConflictDoUpdate({
+            target: t.learningPoint.id,
+            set: {
+              title: point.title,
+              description: point.description,
+              specialty: point.specialty,
+              topic: point.topic,
+              importance: point.importance,
+              contentSourceId: sourceId,
+              updatedAt: nowIso(),
+            },
+          })
+          .run();
+        counts.learningPoints += 1;
+
+        // Rebuilt wholesale so removing a code from a pack actually removes the
+        // claim that the point is covered there.
+        tx.delete(t.learningPointMapping)
+          .where(eq(t.learningPointMapping.learningPointId, pointId))
+          .run();
+
+        for (const caseCode of point.caseCodes) {
+          const mappedCaseId = `case:${caseCode}`;
+          tx.insert(t.learningPointMapping)
+            .values({
+              id: `lpm:${point.code}:case:${caseCode}`,
+              learningPointId: pointId,
+              entityType: "CASE",
+              entityId: mappedCaseId,
+              caseId: mappedCaseId,
+              lectureId: null,
+              notes: "",
+              createdAt: nowIso(),
+            })
+            .onConflictDoNothing()
+            .run();
+
+          // Also record the graded prompts inside that case, which is what
+          // turns "present in a patient" into "actually tested" for the audit.
+          for (const prompt of tx
+            .select({ id: t.casePrompt.id })
+            .from(t.casePrompt)
+            .where(eq(t.casePrompt.caseId, mappedCaseId))
+            .all()) {
+            tx.insert(t.learningPointMapping)
+              .values({
+                id: `lpm:${point.code}:prompt:${prompt.id}`,
+                learningPointId: pointId,
+                entityType: "CASE_PROMPT",
+                entityId: prompt.id,
+                caseId: mappedCaseId,
+                lectureId: null,
+                notes: "",
+                createdAt: nowIso(),
+              })
+              .onConflictDoNothing()
+              .run();
+          }
+        }
+
+        for (const lectureCode of point.lectureCodes) {
+          const mappedLectureId = `lecture:${lectureCode}`;
+          tx.insert(t.learningPointMapping)
+            .values({
+              id: `lpm:${point.code}:lecture:${lectureCode}`,
+              learningPointId: pointId,
+              entityType: "LECTURE",
+              entityId: mappedLectureId,
+              caseId: null,
+              lectureId: mappedLectureId,
+              notes: "",
+              createdAt: nowIso(),
+            })
+            .onConflictDoNothing()
+            .run();
+        }
       }
     });
   } catch (cause) {
