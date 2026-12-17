@@ -64,7 +64,7 @@ Implemented:
 | Adjustable spaced-repetition intervals | ✅ |
 | 20 synthetic cases, 20 synthetic lectures, 101 concepts, 94 actions, 49 lab definitions, 24 learning points | ✅ |
 | Demo content delete / reset | ✅ |
-| Automated tests (256) | ✅ |
+| Automated tests (263) | ✅ |
 
 Deliberately **not** built (spec non-goals): authentication, multiplayer,
 cloud sync, leaderboards, streaks, billing, native apps, LLM grading,
@@ -276,6 +276,13 @@ cases, mastery states for demo concepts, and the associated study events.
 **It never deletes** your `UserProfile`, `RotationBlock` rows, or settings.
 
 ## 9. How to add a new case
+
+Two routes. To author **in the repository**, read on. To author **a pack of
+patients outside it** — by hand, or with something else writing the JSON —
+`docs/authoring-a-patient.md` is the self-contained brief: the exact pack
+shape, every enum, the cross-reference rules, and the things that fail an
+import. It is checked against the real schema by `tests/authoringBrief.test.ts`,
+so it cannot quietly drift out of date.
 
 `src/content/demo/cases/card001-atrial-fibrillation.ts` is the annotated
 reference. Copy it, rename the file, change the `code`, and add it to the array
@@ -987,7 +994,7 @@ Modelled and documented, with the hard part already done:
 npm test
 ```
 
-256 tests across 18 files. Every test runs against a real in-memory SQLite
+263 tests across 19 files. Every test runs against a real in-memory SQLite
 database with the real migrations and the real demo content — there are no
 mocks of the domain layer.
 
@@ -1007,7 +1014,7 @@ mocks of the domain layer.
   real database close/reopen; hospital-day counting; progress counts; demo
   deletion leaving the profile and rotations intact.
 
-**V2 suites (191 tests):**
+**V2 suites (198 tests):**
 
 - `tests/audioMachine.test.ts` — the regression tests for the autoplay bug. The
   machine emits no speak effect without an explicit action; Play from stopped
@@ -1067,6 +1074,9 @@ mocks of the domain layer.
   case with no note finishes its day on the answer alone, while a case with one
   stays open until the note is signed, and signing twice does not spend a second
   round.
+- `tests/authoringBrief.test.ts` — the authoring brief's worked example is a
+  pack the importer accepts, it carries every concept, action and lab it
+  references, and the enum tables in the brief match the app's own enums.
 - `tests/serviceLabel.test.ts` — the top bar names the rotation as a phrase:
   an off-service day reads "General Service", not "General / Off-Service
   Service", and a rotation already named "… Service" is not given a second one.
