@@ -13,6 +13,14 @@ import {
   PACK_FORMAT,
   summarisePack,
 } from "@/domain/content/packs";
+import type {
+  ActionDefinitionInput,
+  ConceptInput,
+  ContentSourceInputContent,
+  LabDefinitionInput,
+  LearningPointContentInput,
+  LectureInput,
+} from "@/content/schema";
 import { DEMO_PACK_ID } from "@/db/seed";
 import { closeTestDb, createTestDb, type TestContext } from "./helpers";
 
@@ -121,13 +129,15 @@ function packV2(cases = [samplePackCase()]) {
       description: "",
     },
     content: {
-      concepts: [],
-      actions: [],
-      labDefinitions: [],
+      // Typed rather than left to inference: an empty literal infers `never[]`,
+      // and a test that then fills one in stops type-checking.
+      concepts: [] as ConceptInput[],
+      actions: [] as ActionDefinitionInput[],
+      labDefinitions: [] as LabDefinitionInput[],
       cases,
-      lectures: [],
-      sources: [],
-      learningPoints: [],
+      lectures: [] as LectureInput[],
+      sources: [] as ContentSourceInputContent[],
+      learningPoints: [] as LearningPointContentInput[],
     },
   };
 }
