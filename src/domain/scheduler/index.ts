@@ -16,7 +16,11 @@ import { SCHEDULER_CONFIG } from "@/config/scheduler";
 import type { Db } from "@/db/client";
 import * as t from "@/db/schema";
 import { DEMO_PATIENT_NAMES } from "@/content/demo/patientNames";
-import type { EntryMode } from "@/domain/constants";
+import {
+  BEDDED_CARE_SETTINGS,
+  type CareSetting,
+  type EntryMode,
+} from "@/domain/constants";
 import { getCaseConceptIds, listCases } from "@/domain/cases";
 import { getRecentLectureConceptIds, markLectureScheduled, selectDailyLecture } from "@/domain/lectures";
 import { getDueConcepts, getWeakConcepts, listConceptStates } from "@/domain/mastery";
@@ -387,6 +391,9 @@ export function runDailyScheduler(
   const masteryByConcept = new Map(listConceptStates(db).map((s) => [s.conceptId, s.masteryLevel]));
   const usedNames = new Set(panel.map((p) => p.patientName));
   const reservedRooms = new Set<string>();
+  // Clinic slots are numbered past whoever is already in clinic, so a slot is
+  // not reused while its patient is still being seen.
+  let clinicSlot = panel.filter((p) => p.locationType === "CLINIC").length;
 
   const assigned: AssignedPatientDebug[] = [];
   const newPatientIds: string[] = [];
@@ -395,18 +402,31 @@ export function runDailyScheduler(
     const candidate = eligible.find((c) => c.id === score.caseId);
     if (!candidate) continue;
 
-    const placement = findOrOpenRoom(db, "INPATIENT", reservedRooms);
-    if (!placement) {
-      notes.push("Ran out of inpatient rooms partway through today's assignment.");
-      break;
+    // A clinic workup does not occupy a ward bed. Giving one a room number on
+    // Floor 4 would make the content read as an admission it never was.
+    const careSetting = (caseById.get(candidate.id)?.careSetting ??
+      "INPATIENT") as CareSetting;
+    const needsBed = BEDDED_CARE_SETTINGS.includes(careSetting);
+
+    let room: t.HospitalRoomRow | null = null;
+    if (needsBed) {
+      const placement = findOrOpenRoom(db, "INPATIENT", reservedRooms);
+      if (!placement) {
+        notes.push("Ran out of inpatient rooms partway through today's assignment.");
+        break;
+      }
+      room = placement.room;
+      reservedRooms.add(room.id);
+      if (placement.openedOverflow) {
+        notes.push(
+          `Floor 4 was full, so overflow bed ${room.roomNumber} was opened for this patient.`,
+        );
+      }
+    } else {
+      clinicSlot += 1;
     }
-    const room = placement.room;
-    reservedRooms.add(room.id);
-    if (placement.openedOverflow) {
-      notes.push(
-        `Floor 4 was full, so overflow bed ${room.roomNumber} was opened for this patient.`,
-      );
-    }
+
+    const slotLabel = room ? room.roomNumber : `Clinic ${clinicSlot}`;
 
     let decision: EntryModeDecision = chooseEntryMode({
       conceptMasteryLevels: candidate.conceptIds.map((id) => masteryByConcept.get(id) ?? 0),
@@ -429,9 +449,9 @@ export function runDailyScheduler(
     const patientId = createPatientInstance(db, {
       caseId: candidate.id,
       patientName,
-      roomNumber: room.roomNumber,
-      roomId: room.id,
-      locationType: "INPATIENT",
+      roomNumber: slotLabel,
+      roomId: room?.id,
+      locationType: room ? "INPATIENT" : "CLINIC",
       entryMode: decision.entryMode,
       assignedDate: today,
     });
@@ -442,7 +462,7 @@ export function runDailyScheduler(
       code: candidate.code,
       title: candidate.title,
       patientName,
-      roomNumber: room.roomNumber,
+      roomNumber: slotLabel,
       entryMode: decision.entryMode,
       entryModeReason: decision.reason,
       score: score.total,

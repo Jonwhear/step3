@@ -1,0 +1,1 @@
+ALTER TABLE `case_template` ADD `care_setting` text DEFAULT 'INPATIENT' NOT NULL;

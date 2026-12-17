@@ -18,6 +18,7 @@ import {
   listActivePanel,
   listPromptResponses,
 } from "@/domain/patients";
+import { encounterDayLabel } from "@/domain/constants";
 import { getAudioPreferences } from "@/domain/profile";
 import { buildRoundsEncounter } from "@/domain/rounds";
 import { serviceNeighbours } from "@/domain/rooms";
@@ -133,6 +134,7 @@ export default async function PatientPage({
         sex={template.patientSex}
         roomNumber={patient.roomNumber}
         hospitalDay={hospitalDayOn(patient, today)}
+        careSetting={template.careSetting}
         diagnosis={undifferentiated ? null : template.primaryDiagnosis}
         allergies={undifferentiated ? undefined : template.allergies}
         codeStatus={undifferentiated ? undefined : template.codeStatus}
@@ -202,7 +204,8 @@ export default async function PatientPage({
             {!undifferentiated && (template.dailySignout || template.handoffScript) ? (
               <section>
                 <SectionHeading>
-                  Overnight sign-out · Hospital day {hospitalDayOn(patient, today)}
+                  {template.careSetting === "CLINIC" ? "Last visit" : "Overnight sign-out"} ·{" "}
+                  {encounterDayLabel(template.careSetting, hospitalDayOn(patient, today))}
                 </SectionHeading>
                 <Card className="p-4">
                   <p className="text-sm leading-relaxed text-ink-800">
@@ -288,7 +291,8 @@ export default async function PatientPage({
         {tab === "note" ? (
           <div className="mt-4 space-y-4">
             <SectionHeading>
-              Progress note · Hospital day {encounter.hospitalDay}
+              Progress note ·{" "}
+              {encounterDayLabel(template.careSetting, encounter.hospitalDay)}
             </SectionHeading>
             <DailyNote
               patientId={patient.id}

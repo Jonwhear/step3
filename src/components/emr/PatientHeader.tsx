@@ -9,6 +9,7 @@
 
 import Link from "next/link";
 import { Avatar } from "@/components/patient/Avatar";
+import { encounterDayLabel } from "@/domain/constants";
 import type { PatientVisual } from "@/lib/assets";
 
 export interface PatientHeaderProps {
@@ -18,6 +19,8 @@ export interface PatientHeaderProps {
   sex?: string | null;
   roomNumber: string;
   hospitalDay: number;
+  /** CLINIC | ED | INPATIENT | ICU. Changes how the day counter reads. */
+  careSetting?: string;
   /** Null while an admission is still undifferentiated. */
   diagnosis: string | null;
   allergies?: string;
@@ -78,6 +81,7 @@ export function PatientHeader({
   sex,
   roomNumber,
   hospitalDay,
+  careSetting = "INPATIENT",
   diagnosis,
   allergies,
   codeStatus,
@@ -94,8 +98,11 @@ export function PatientHeader({
 
   const line = [
     demographics || null,
-    `Room ${roomNumber}`,
-    `Hospital day ${hospitalDay}`,
+    // A clinic patient has a slot, not a room, and visits rather than
+    // hospital days. Saying otherwise would make the content read as an
+    // admission it never was.
+    careSetting === "CLINIC" ? roomNumber : `Room ${roomNumber}`,
+    encounterDayLabel(careSetting, hospitalDay),
   ]
     .filter(Boolean)
     .join(" · ");

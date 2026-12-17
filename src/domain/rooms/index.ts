@@ -371,6 +371,10 @@ export function reconcilePatientRooms(db: Db): number {
   let assigned = 0;
   for (const patient of patients) {
     if (patient.roomId) continue;
+    // A patient who is not on the ward has no bed to backfill. Clinic patients
+    // hold a clinic slot by design, and handing them room 403 would undo the
+    // whole point of the care setting.
+    if (patient.locationType === "CLINIC") continue;
 
     const byNumber = listInpatientRooms(db).find(
       (r) => r.roomNumber === patient.roomNumber && !taken.has(r.id),

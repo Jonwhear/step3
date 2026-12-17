@@ -370,6 +370,7 @@ function exportCase(db: Db, row: t.CaseTemplateRow) {
     step3Importance: row.step3Importance,
     handoffScript: row.handoffScript,
     dailySignout: row.dailySignout,
+    careSetting: row.careSetting as never,
     admissionOpening: row.admissionOpening,
     teachingPoint: row.teachingPoint,
     minimumRoundsBeforeDischarge: row.minimumRoundsBeforeDischarge,
@@ -636,6 +637,7 @@ export function importPack(db: Db, raw: unknown): ImportResult {
             step3Importance: caseInput.step3Importance ?? 3,
             handoffScript: caseInput.handoffScript,
             dailySignout: caseInput.dailySignout,
+            careSetting: caseInput.careSetting ?? "INPATIENT",
             admissionOpening: caseInput.admissionOpening,
             teachingPoint: caseInput.teachingPoint ?? "",
             minimumRoundsBeforeDischarge: caseInput.minimumRoundsBeforeDischarge ?? 2,
@@ -657,7 +659,32 @@ export function importPack(db: Db, raw: unknown): ImportResult {
           })
           .onConflictDoUpdate({
             target: t.caseTemplate.id,
-            set: { title: caseInput.title, updatedAt: nowIso(), status: "DRAFT" },
+            // Re-importing a corrected pack has to correct the case, not just
+            // its title. The child rows are already deleted and rewritten
+            // below; leaving the header at its old values would mean a fixed
+            // diagnosis, opening line or care setting was silently ignored.
+            set: {
+              title: caseInput.title,
+              specialty: caseInput.specialty,
+              topic: caseInput.topic,
+              primaryDiagnosis: caseInput.primaryDiagnosis,
+              difficulty: caseInput.difficulty ?? 3,
+              step3Importance: caseInput.step3Importance ?? 3,
+              handoffScript: caseInput.handoffScript,
+              dailySignout: caseInput.dailySignout,
+              careSetting: caseInput.careSetting ?? "INPATIENT",
+              admissionOpening: caseInput.admissionOpening,
+              teachingPoint: caseInput.teachingPoint ?? "",
+              minimumRoundsBeforeDischarge: caseInput.minimumRoundsBeforeDischarge ?? 2,
+              patientAgeYears: caseInput.patientAgeYears ?? null,
+              patientSex: caseInput.patientSex ?? null,
+              chiefComplaint: caseInput.chiefComplaint ?? "",
+              codeStatus: caseInput.codeStatus ?? "",
+              allergies: caseInput.allergies ?? "",
+              updatedAt: nowIso(),
+              status: "DRAFT",
+              reviewStatus: "UNREVIEWED",
+            },
           })
           .run();
         counts.cases += 1;

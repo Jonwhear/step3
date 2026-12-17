@@ -64,7 +64,7 @@ Implemented:
 | Adjustable spaced-repetition intervals | ✅ |
 | 20 synthetic cases, 20 synthetic lectures, 101 concepts, 94 actions, 49 lab definitions, 24 learning points | ✅ |
 | Demo content delete / reset | ✅ |
-| Automated tests (263) | ✅ |
+| Automated tests (287) | ✅ |
 
 Deliberately **not** built (spec non-goals): authentication, multiplayer,
 cloud sync, leaderboards, streaks, billing, native apps, LLM grading,
@@ -236,6 +236,8 @@ application, and they are not reproducible.
 - `0003_problem_lifecycle` adds two columns to `patient_problem` — the day a
   problem joined the list and the day it was resolved — so a problem can arise
   mid-admission and later resolve without being deleted.
+- `0004_care_setting` adds one column to `case_template`, defaulting to
+  `INPATIENT` so every case written before it keeps its behaviour.
 - `tests/migrations.test.ts` builds a database at the V1 schema, fills it with
   real user data, runs the migration chain and asserts both the row counts and
   the individual field values survive. Keep that test passing.
@@ -627,6 +629,27 @@ Imaging renders as a radiology report: study and time, then IMPRESSION, then
 FINDINGS. `image_asset_path` exists and is null everywhere; when an image is
 attached the component already renders it.
 
+## 11b-1. Care setting
+
+Not every encounter is an admission. `case_template.care_setting` —
+`CLINIC | ED | INPATIENT | ICU`, defaulting to `INPATIENT` — says what the
+content actually is, and a clinic workup written as an admission would teach the
+wrong shape of encounter.
+
+Only `CLINIC` currently changes behaviour, and it changes four things:
+
+- the scheduler gives the patient a **clinic slot**, not a bed, so they never
+  occupy a room on Floor 4 or consume capacity an admission needs;
+- `reconcilePatientRooms`, which backfills beds for V1 patients, skips them —
+  otherwise it would quietly admit them to tidy the data;
+- the service screen groups them under **Clinic**, below the floor;
+- the day counter reads **Visit 3**, not Hospital day 3, and a new arrival is a
+  **referral** rather than an overnight handoff.
+
+`ED` and `ICU` are accepted, carried and labelled, but are placed exactly as
+`INPATIENT` is today. Their own units are the extension point: the ED map is
+already modelled (§13), and an ICU would be another unit in `HOSPITAL_ROOMS`.
+
 ## 11b-2. The rounds encounter
 
 One patient, one page, in the order a real encounter happens:
@@ -994,7 +1017,7 @@ Modelled and documented, with the hard part already done:
 npm test
 ```
 
-263 tests across 19 files. Every test runs against a real in-memory SQLite
+287 tests across 20 files. Every test runs against a real in-memory SQLite
 database with the real migrations and the real demo content — there are no
 mocks of the domain layer.
 
@@ -1014,7 +1037,7 @@ mocks of the domain layer.
   real database close/reopen; hospital-day counting; progress counts; demo
   deletion leaving the profile and rotations intact.
 
-**V2 suites (198 tests):**
+**V2 suites (222 tests):**
 
 - `tests/audioMachine.test.ts` — the regression tests for the autoplay bug. The
   machine emits no speak effect without an explicit action; Play from stopped
@@ -1074,6 +1097,11 @@ mocks of the domain layer.
   case with no note finishes its day on the answer alone, while a case with one
   stays open until the note is signed, and signing twice does not spend a second
   round.
+- `tests/careSetting.test.ts` — the field defaults to an inpatient admission; a
+  clinic case is given a clinic slot rather than a ward bed, consumes no bed a
+  real admission would need, and is not quietly admitted by the room backfill;
+  a clinic visit counts visits rather than hospital days; and the setting
+  survives a pack round trip.
 - `tests/authoringBrief.test.ts` — the authoring brief's worked example is a
   pack the importer accepts, it carries every concept, action and lab it
   references, and the enum tables in the brief match the app's own enums.

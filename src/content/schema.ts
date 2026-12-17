@@ -9,6 +9,7 @@
 import { z } from "zod";
 import {
   ACTION_CATEGORIES,
+  CARE_SETTINGS,
   CASE_STAGES,
   CLASSIFICATIONS,
   FINDING_CATEGORIES,
@@ -224,6 +225,12 @@ export const caseTemplateSchema = z.object({
   handoffScript: z.string().min(20),
   /** Concise re-sign-out for a patient already on service. */
   dailySignout: z.string().min(10),
+  /**
+   * Where this encounter happens. Default keeps every existing case an
+   * inpatient admission; set CLINIC for an ambulatory workup so it is not
+   * presented as one.
+   */
+  careSetting: z.enum(CARE_SETTINGS).default("INPATIENT"),
   /** The one-liner an active admission opens with. */
   admissionOpening: z.string().min(20),
   teachingPoint: z.string().default(""),

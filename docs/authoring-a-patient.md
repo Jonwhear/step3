@@ -54,6 +54,7 @@ Anything outside these lists fails validation.
 | `actions[].category` | `HISTORY` · `EXAM` · `ORDER` · `TREATMENT` · `CONSULT` · `DISPOSITION` |
 | `labDefinitions[].category` | `CBC` · `BMP` · `LIVER` · `COAGULATION` · `CARDIAC` · `URINALYSIS` · `OTHER` |
 | `imaging[].modality` | `CT` · `XRAY` · `US` · `MRI` · `ECHO` · `NUCLEAR` · `OTHER` |
+| `careSetting` | `CLINIC` · `ED` · `INPATIENT` · `ICU` |
 | `patientSex` | `M` · `F` |
 
 Classifications are scored `+2 / +1 / 0 / −1 / −3` in that order.
@@ -82,6 +83,7 @@ Code formats:
   "dailySignout": "Day 2 post-stroke, on aspirin and a statin, swallow screen passed…",
   "admissionOpening": "A 72-year-old woman is brought in with right-sided weakness…",
   "teachingPoint": "The time last known well, not the time found, starts the thrombolysis clock.",
+  "careSetting": "INPATIENT",
   "minimumRoundsBeforeDischarge": 2,
 
   "patientAgeYears": 72,
@@ -99,6 +101,21 @@ Code formats:
   "prompts": []
 }
 ```
+
+### careSetting
+
+Where the encounter happens. Optional, defaulting to `INPATIENT`, so content
+written before the field existed is unaffected.
+
+**Set `CLINIC` for an ambulatory workup.** It is not cosmetic: a clinic patient
+is given a clinic slot rather than a ward bed, is grouped under Clinic on the
+service screen instead of the floor, and counts visits rather than hospital
+days. Writing a clinic workup as an admission so it fits the ward would teach
+the wrong shape of encounter.
+
+`ED` and `ICU` are accepted and labelled, but today they are placed exactly as
+`INPATIENT` is — their own units are the extension point, not built yet. Use
+them when that is what the content is; the placement will follow.
 
 Minimum lengths that bite: `handoffScript` and `admissionOpening` need 20
 characters, `dailySignout` 10, `title`/`primaryDiagnosis` 3, `code` 3.
@@ -239,7 +256,8 @@ Worth knowing, because each piece is read in a different place:
 - `handoffScript` — read aloud at morning handoff when the patient is new
 - `admissionOpening` — the one-liner an ED admission opens with; the chart's
   Presentation section also shows it
-- `dailySignout` — the Summary tab's "Overnight sign-out", every day after
+- `dailySignout` — the Summary tab's "Overnight sign-out", every day after; a
+  clinic case shows it as "Last visit" instead
 - `teachingPoint` — hidden behind a small affordance on Summary, revealed on
   hover or tap
 - `problems[].assessmentText` — the "Course" line under each problem in the

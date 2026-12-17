@@ -15,6 +15,7 @@ import {
 } from "@/domain/content/packs";
 import type {
   ActionDefinitionInput,
+  CaseTemplateInput,
   ConceptInput,
   ContentSourceInputContent,
   LabDefinitionInput,
@@ -33,7 +34,7 @@ beforeEach(() => {
 afterEach(() => closeTestDb(ctx));
 
 /** A minimal but complete case, valid against the authoring schema. */
-function samplePackCase(code = "PACK-CASE-001") {
+function samplePackCase(code = "PACK-CASE-001"): CaseTemplateInput {
   return {
     code,
     title: "Imported Test Case",
@@ -70,7 +71,7 @@ function samplePackCase(code = "PACK-CASE-001") {
  * A case carrying one of everything, so the import is checked against the
  * whole authoring shape rather than a header and a single prompt.
  */
-function fullPackCase(code = "PACK-FULL-001") {
+function fullPackCase(code = "PACK-FULL-001"): CaseTemplateInput {
   return {
     ...samplePackCase(code),
     findings: [
@@ -415,10 +416,34 @@ describe("pack import writes the whole case, not just its header", () => {
     expect(lab?.value).toBe("14.2");
   });
 
+  it("corrects the case header on re-import, not only its title", () => {
+    const original = fullPackCase();
+    expect(importPack(ctx.db, packV2([original])).ok).toBe(true);
+
+    const corrected = fullPackCase();
+    corrected.primaryDiagnosis = "A corrected diagnosis";
+    corrected.admissionOpening =
+      "A corrected opening line, long enough to satisfy the schema.";
+    corrected.careSetting = "CLINIC";
+    expect(importPack(ctx.db, packV2([corrected])).ok).toBe(true);
+
+    const row = ctx.db
+      .select()
+      .from(schema.caseTemplate)
+      .where(eq(schema.caseTemplate.code, original.code))
+      .get();
+
+    // Shipping a corrected pack has to actually correct the patient; an
+    // update that only touched the title would silently drop the fix.
+    expect(row?.primaryDiagnosis).toBe("A corrected diagnosis");
+    expect(row?.admissionOpening).toBe(corrected.admissionOpening);
+    expect(row?.careSetting).toBe("CLINIC");
+  });
+
   it("replaces children on re-import instead of stacking a second chart", () => {
     importPack(ctx.db, packV2([fullPackCase()]));
     const corrected = fullPackCase();
-    corrected.findings = corrected.findings.slice(0, 1);
+    corrected.findings = (corrected.findings ?? []).slice(0, 1);
 
     const second = importPack(ctx.db, packV2([corrected]));
     expect(second.ok).toBe(true);

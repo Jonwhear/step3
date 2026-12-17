@@ -33,6 +33,25 @@ export const RESPONSE_TYPES = [
 ] as const;
 export type ResponseType = (typeof RESPONSE_TYPES)[number];
 
+/**
+ * Where the encounter happens (spec V4).
+ *
+ * A property of the *content*: a clinic workup is a clinic workup, and writing
+ * it as an admission so it fits the ward would be clinically false. Only
+ * `CLINIC` currently changes how a patient is placed; `ED` and `ICU` are
+ * accepted and labelled, and are the extension point for their own units.
+ */
+export const CARE_SETTINGS = ["CLINIC", "ED", "INPATIENT", "ICU"] as const;
+export type CareSetting = (typeof CARE_SETTINGS)[number];
+
+/** Settings whose patients occupy a bed on the inpatient floor. */
+export const BEDDED_CARE_SETTINGS: readonly CareSetting[] = ["INPATIENT", "ICU", "ED"];
+
+/** How the narrative day counter reads. A clinic visit is not a hospital day. */
+export function encounterDayLabel(careSetting: string, day: number): string {
+  return careSetting === "CLINIC" ? `Visit ${day}` : `Hospital day ${day}`;
+}
+
 export const FINDING_CATEGORIES = [
   "HISTORY",
   "EXAM",

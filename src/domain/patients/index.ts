@@ -172,7 +172,8 @@ export interface CreatePatientInput {
   assignedDate: IsoDate;
   /** Physical room being occupied, when the hospital map has capacity. */
   roomId?: string | null;
-  locationType?: "ED" | "INPATIENT";
+  /** Where the patient is. CLINIC patients hold no bed on the ward. */
+  locationType?: "ED" | "INPATIENT" | "CLINIC";
 }
 
 export function createPatientInstance(db: Db, input: CreatePatientInput): string {

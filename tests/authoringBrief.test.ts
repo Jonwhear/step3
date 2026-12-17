@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 import { contentPackSchema } from "@/domain/content/packs";
 import { caseTemplateSchema } from "@/content/schema";
 import {
+  CARE_SETTINGS,
   CASE_STAGES,
   CLASSIFICATIONS,
   FINDING_CATEGORIES,
@@ -77,6 +78,7 @@ const EXAMPLE_PACK = {
           "A 72-year-old woman is brought in with right-sided weakness…",
         teachingPoint:
           "The time last known well, not the time found, starts the thrombolysis clock.",
+        careSetting: "INPATIENT",
         minimumRoundsBeforeDischarge: 2,
         patientAgeYears: 72,
         patientSex: "F",
@@ -247,6 +249,10 @@ describe("the brief's enum tables", () => {
     expect(quoted("`specialty`")).toEqual(
       new Set(CONTENT_SPECIALTIES.map(String)),
     );
+  });
+
+  it("lists the care settings the app accepts", () => {
+    expect(quoted("`careSetting`")).toEqual(new Set(CARE_SETTINGS.map(String)));
   });
 
   it("lists the finding categories the app accepts", () => {

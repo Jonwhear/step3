@@ -15,6 +15,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { Avatar } from "@/components/patient/Avatar";
 import { Badge, SectionHeading, type Tone } from "@/components/ui";
+import { encounterDayLabel } from "@/domain/constants";
 import { resolvePatientVisual } from "@/lib/assets";
 import type { CensusBed } from "@/domain/rooms";
 import type { PanelPatient } from "@/server/session";
@@ -46,6 +47,11 @@ export function BedCard({
   patient: PanelPatient;
 }) {
   const state = STATE_BADGE[patient.state];
+  // Nobody is handed over overnight in clinic; they are referred and booked.
+  const stateLabel =
+    patient.careSetting === "CLINIC" && patient.state === "PENDING_HANDOFF"
+      ? "New referral"
+      : state?.label;
 
   return (
     <Link
@@ -57,7 +63,7 @@ export function BedCard({
           {roomNumber}
         </span>
         <span className="flex flex-wrap justify-end gap-1">
-          {state ? <Badge tone={state.tone}>{state.label}</Badge> : null}
+          {state ? <Badge tone={state.tone}>{stateLabel}</Badge> : null}
           {patient.roundsDueToday ? <Badge tone="warn">Rounds due</Badge> : null}
         </span>
       </div>
@@ -79,11 +85,25 @@ export function BedCard({
 
       <p className="mt-auto pt-2 text-xs text-ink-400">
         {/* The round count is implied by the day: there is one round per day. */}
-        Hospital day {patient.hospitalDay}
+        {encounterDayLabel(patient.careSetting, patient.hospitalDay)}
         {!state && !patient.roundsDueToday ? " · Seen today" : ""}
       </p>
     </Link>
   );
+}
+
+/**
+ * What to call the patients who hold no bed on the floor.
+ *
+ * Clinic patients are not "elsewhere in the hospital" — they are in clinic,
+ * and naming the group after the ward is the same falseness as giving them a
+ * room number.
+ */
+function offFloorHeading(patients: readonly PanelPatient[]): string {
+  const settings = new Set(patients.map((p) => p.careSetting));
+  if (settings.size === 1 && settings.has("CLINIC")) return "Clinic";
+  if (settings.has("CLINIC")) return "Clinic and elsewhere";
+  return "Elsewhere in the hospital";
 }
 
 export function CensusBoard({
@@ -135,7 +155,7 @@ export function CensusBoard({
 
       {offFloor.length > 0 ? (
         <div className="mt-4">
-          <SectionHeading>Elsewhere in the hospital</SectionHeading>
+          <SectionHeading>{offFloorHeading(offFloor)}</SectionHeading>
           <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {offFloor.map((patient) => (
               <li key={patient.id}>

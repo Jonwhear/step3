@@ -58,6 +58,8 @@ export interface PanelPatient {
   specialty: string;
   topic: string;
   minimumRounds: number;
+  /** CLINIC | ED | INPATIENT | ICU, from the case. Drives how it is presented. */
+  careSetting: string;
 }
 
 export interface DailySession {
@@ -162,6 +164,7 @@ function toPanelPatient(
     specialty: template?.specialty ?? "",
     topic: template?.topic ?? "",
     minimumRounds: template?.minimumRoundsBeforeDischarge ?? 2,
+    careSetting: template?.careSetting ?? "INPATIENT",
   };
 }
 

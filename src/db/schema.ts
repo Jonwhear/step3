@@ -110,6 +110,11 @@ export const caseTemplate = sqliteTable(
     teachingPoint: text("teaching_point").notNull().default(""),
     /** Concise daily sign-out used for patients already on service. */
     dailySignout: text("daily_signout").notNull().default(""),
+    /**
+     * CLINIC | ED | INPATIENT | ICU. Defaults to INPATIENT so every case
+     * authored before this existed keeps the behaviour it was written for.
+     */
+    careSetting: text("care_setting").notNull().default("INPATIENT"),
     minimumRoundsBeforeDischarge: integer("minimum_rounds_before_discharge")
       .notNull()
       .default(2),
