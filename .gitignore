@@ -13,7 +13,10 @@ npm-debug.log*
 *.sqlite-wal
 *.sqlite-shm
 data/
-coverage/
+# Test-coverage output at the repo root only. Unanchored, this pattern also
+# matched src/app/settings/content/coverage/ and silently kept a whole route
+# out of git — the page existed on one machine and nowhere else.
+/coverage/
 .vitest/
 next-env.d.ts
 .tsbuildinfo

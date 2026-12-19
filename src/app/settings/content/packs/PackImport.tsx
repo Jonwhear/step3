@@ -6,9 +6,14 @@
  * Two explicit steps — inspect, then confirm — because a pack that silently
  * rewrote the library would be very hard to undo. The inspect step writes
  * nothing; the confirm step is a single transaction.
+ *
+ * A pack arrives as a file, so you can drop one here or pick one. Pasting
+ * still works and is still the same field underneath: the file is read in the
+ * browser and its text goes into the textarea, so there is one code path to
+ * the server rather than two.
  */
 
-import { useActionState } from "react";
+import { useActionState, useRef, useState } from "react";
 import {
   confirmPackImportAction,
   inspectPackAction,
@@ -21,6 +26,33 @@ const idle: PackImportState = { status: "idle" };
 export function PackImport() {
   const [inspectState, inspectAction, inspecting] = useActionState(inspectPackAction, idle);
   const [importState, importAction, importing] = useActionState(confirmPackImportAction, idle);
+  const textarea = useRef<HTMLTextAreaElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const [dragging, setDragging] = useState(false);
+  const [fileName, setFileName] = useState<string | null>(null);
+  const [readError, setReadError] = useState<string | null>(null);
+
+  /** Reads a dropped or chosen file into the field, then checks it. */
+  const loadFile = async (file: File) => {
+    setReadError(null);
+    if (!/\.json$/i.test(file.name)) {
+      setReadError(`${file.name} is not a .json file.`);
+      return;
+    }
+    try {
+      const text = await file.text();
+      if (textarea.current) textarea.current.value = text;
+      setFileName(file.name);
+      // Checking is read-only, so there is no reason to make them press it.
+      formRef.current?.requestSubmit();
+    } catch (cause) {
+      setReadError(
+        `Could not read ${file.name}: ${
+          cause instanceof Error ? cause.message : String(cause)
+        }`,
+      );
+    }
+  };
 
   if (importState.status === "imported") {
     return (
@@ -46,19 +78,60 @@ export function PackImport() {
   return (
     <div className="space-y-4">
       <Card className="p-4">
-        <form action={inspectAction}>
-          <label className="block">
-            <span className="text-xs font-medium text-ink-600">
-              Paste a pack file (JSON)
-            </span>
+        <form action={inspectAction} ref={formRef}>
+          <div
+            onDragOver={(event) => {
+              event.preventDefault();
+              setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(event) => {
+              event.preventDefault();
+              setDragging(false);
+              const file = event.dataTransfer.files[0];
+              if (file) void loadFile(file);
+            }}
+            className={`rounded-lg border-2 border-dashed p-4 text-center transition-colors ${
+              dragging
+                ? "border-clinical-500 bg-clinical-50"
+                : "border-ink-200 bg-surface-muted"
+            }`}
+          >
+            <p className="text-sm text-ink-700">
+              {fileName ? `Loaded ${fileName}` : "Drop a pack file here"}
+            </p>
+            <label className="mt-1 inline-block cursor-pointer text-xs font-medium text-clinical-600">
+              or choose a .json file
+              <input
+                type="file"
+                accept="application/json,.json"
+                className="sr-only"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  if (file) void loadFile(file);
+                }}
+              />
+            </label>
+          </div>
+
+          {readError ? (
+            <p className="mt-2 text-xs text-bad-700">{readError}</p>
+          ) : null}
+
+          <details className="mt-3">
+            <summary className="cursor-pointer list-none text-xs font-medium text-ink-500">
+              or paste the JSON instead
+            </summary>
             <textarea
+              ref={textarea}
               name="payload"
               rows={8}
               defaultValue={inspectState.payload}
               placeholder='{"manifest": {"format": "general-hospital-content-pack", ...}, "content": {...}}'
               className="mt-1 w-full rounded-lg border border-ink-200 bg-surface px-3 py-2 font-mono text-xs text-ink-900"
             />
-          </label>
+          </details>
+
           <button
             type="submit"
             disabled={inspecting}

@@ -13,6 +13,7 @@
     "db:seed": "tsx src/db/scripts/seed.ts",
     "db:reset-demo": "tsx src/db/scripts/resetDemo.ts",
     "db:delete-demo": "tsx src/db/scripts/deleteDemo.ts",
+    "db:backup": "tsx src/db/scripts/backup.ts",
     "db:nuke": "tsx src/db/scripts/nuke.ts",
     "setup": "npm run db:migrate && npm run db:seed",
     "test": "vitest run",

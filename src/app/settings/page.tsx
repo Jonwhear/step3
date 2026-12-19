@@ -3,6 +3,7 @@ import { INPATIENT_ROOM_COUNT, INPATIENT_UNIT } from "@/config/hospital";
 import { resetPreferencesAction } from "@/app/actions";
 import { AppHeader } from "@/components/layout/AppHeader";
 import { PageShell } from "@/components/layout/PageShell";
+import { BackupControls } from "./BackupControls";
 import { Card, SectionHeading } from "@/components/ui";
 import { OnboardingForm } from "@/app/onboarding/OnboardingForm";
 import { RotationEditor } from "@/app/onboarding/RotationEditor";
@@ -22,6 +23,7 @@ import {
 } from "@/domain/settings";
 import { MASTERY_LABELS } from "@/config/scheduler";
 import { db } from "@/server/db";
+import { lastBackupDate, listBackups, liveDbPath } from "@/domain/backup";
 import { addDays, todayIso } from "@/lib/date";
 
 export const dynamic = "force-dynamic";
@@ -31,6 +33,9 @@ export default function SettingsPage() {
   const profile = getProfile(database);
   const rotations = listRotations(database);
   const prefs = getPreferences(database);
+  const dbPath = liveDbPath();
+  const backups = listBackups(dbPath);
+  const lastBackup = lastBackupDate(database);
   const tuning = resolveSchedulerTuning(prefs.scheduler);
 
   const censusOptions = Array.from({ length: 6 }, (_, i) => ({
@@ -206,6 +211,50 @@ export default function SettingsPage() {
                 Reset all preferences to defaults
               </button>
             </form>
+          </Card>
+        </section>
+
+        {/* --- your data ---------------------------------------------------- */}
+        <section className="mt-6">
+          <SectionHeading>Your data</SectionHeading>
+          <Card className="p-4">
+            <p className="text-sm text-ink-600">
+              Your profile, your patients, your mastery state, your settings and
+              every imported pack live in one file. Nothing is sent anywhere.
+            </p>
+            <p className="mt-2 break-all rounded-lg bg-surface-muted px-3 py-2 font-mono text-[11px] text-ink-600">
+              {dbPath}
+            </p>
+
+            <div className="mt-3">
+              <BackupControls lastBackup={lastBackup} />
+            </div>
+
+            {backups.length > 0 ? (
+              <div className="mt-4 border-t border-ink-100 pt-3">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-500">
+                  {backups.length} backup{backups.length === 1 ? "" : "s"} kept
+                </p>
+                <ul className="mt-1.5 space-y-0.5">
+                  {backups.slice(0, 5).map((backup) => (
+                    <li
+                      key={backup.name}
+                      className="flex justify-between gap-4 text-xs text-ink-500"
+                    >
+                      <span className="truncate font-mono">{backup.name}</span>
+                      <span className="shrink-0 tabular-nums text-ink-400">
+                        {Math.max(1, Math.round(backup.sizeBytes / 1024))} KB
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-2 text-xs text-ink-400">
+                  Kept in a <span className="font-mono">backups</span> folder
+                  beside the database. To restore one, close the app and copy it
+                  over the file above.
+                </p>
+              </div>
+            ) : null}
           </Card>
         </section>
 

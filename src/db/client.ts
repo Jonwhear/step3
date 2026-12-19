@@ -30,6 +30,11 @@ export function createDbHandle(dbPath: string): DbHandle {
   }
   const sqlite = new Database(dbPath);
   sqlite.pragma("journal_mode = WAL");
+  // Every commit reaches the disk before it is reported as done. WAL's default
+  // (NORMAL) can lose the last transactions to a power cut or a hard reset,
+  // and "I answered it and it forgot" is not a trade worth making for a few
+  // milliseconds on a database this small.
+  sqlite.pragma("synchronous = FULL");
   sqlite.pragma("foreign_keys = ON");
   return { sqlite, db: drizzle(sqlite, { schema }) };
 }

@@ -64,7 +64,7 @@ Implemented:
 | Adjustable spaced-repetition intervals | ✅ |
 | 20 synthetic cases, 20 synthetic lectures, 101 concepts, 94 actions, 49 lab definitions, 24 learning points | ✅ |
 | Demo content delete / reset | ✅ |
-| Automated tests (287) | ✅ |
+| Automated tests (303) | ✅ |
 
 Deliberately **not** built (spec non-goals): authentication, multiplayer,
 cloud sync, leaderboards, streaks, billing, native apps, LLM grading,
@@ -204,6 +204,31 @@ The DKA and pneumonia patients are the ones with full EMR data — see §13.
 | `npm run db:nuke` | Delete the database file entirely |
 | `npm test` | Run the test suite |
 | `npm run typecheck` | `tsc --noEmit` |
+
+## 5a. Your data, and keeping it
+
+Everything that is yours lives in one SQLite file — profile, panel, mastery
+state, settings, imported packs, every study event behind your progress — and
+none of it is reproducible. Three things protect it:
+
+- **Commits are durable.** The connection runs `synchronous = FULL`, so a
+  transaction reaches the disk before it is reported as done. WAL's default
+  (`NORMAL`) can lose the last few transactions to a power cut, and "I answered
+  it and it forgot" is not worth the milliseconds.
+- **A backup is taken automatically**, the first time you open the app each
+  day, into a `backups/` folder beside the database. The newest 14 are kept.
+  **Settings → Your data** shows the file's location, the backups on disk and a
+  "Back up now" button.
+- **`npm run db:backup`** takes one on demand, safely, while the app is running.
+
+Backups use SQLite's `VACUUM INTO`, which writes one consistent file with no
+`-wal` or `-shm` beside it. Copying the live database by hand while the app is
+open can capture a torn write; this cannot. **Restoring is copying a backup
+over the live file with the app closed** — no tooling, nothing to get wrong.
+
+**Do not keep the repository in OneDrive, Dropbox or iCloud.** A sync client
+copying `step3.sqlite` and its `-wal` at different moments is a good way to
+corrupt both, and `node_modules` will make it thrash.
 
 ## 6. Database migrations
 
@@ -1017,7 +1042,7 @@ Modelled and documented, with the hard part already done:
 npm test
 ```
 
-287 tests across 20 files. Every test runs against a real in-memory SQLite
+303 tests across 22 files. Every test runs against a real in-memory SQLite
 database with the real migrations and the real demo content — there are no
 mocks of the domain layer.
 
@@ -1037,7 +1062,7 @@ mocks of the domain layer.
   real database close/reopen; hospital-day counting; progress counts; demo
   deletion leaving the profile and rotations intact.
 
-**V2 suites (222 tests):**
+**V2 suites (238 tests):**
 
 - `tests/audioMachine.test.ts` — the regression tests for the autoplay bug. The
   machine emits no speak effect without an explicit action; Play from stopped
@@ -1097,6 +1122,14 @@ mocks of the domain layer.
   case with no note finishes its day on the answer alone, while a case with one
   stays open until the note is signed, and signing twice does not spend a second
   round.
+- `tests/backup.test.ts` — a backup opens as a database on its own, carries no
+  journal beside it, leaves the live database writable, never collides when two
+  are taken in the same second, prunes past the retention limit, runs once a
+  day and not again, and never stops the app starting when it cannot write.
+  Also pins `synchronous = FULL`.
+- `tests/repoHygiene.test.ts` — nothing under `src`, `tests` or `docs` is
+  hidden from git. An unanchored `coverage/` rule had silently kept a whole
+  route out of the repository.
 - `tests/careSetting.test.ts` — the field defaults to an inpatient admission; a
   clinic case is given a clinic slot rather than a ward bed, consumes no bed a
   real admission would need, and is not quietly admitted by the room backfill;

@@ -308,7 +308,9 @@ transcribe the question.
 ## 8. Loading it
 
 1. Save the pack as `.json`.
-2. Open `/settings/content/packs` → Import → choose the file.
+2. Open `/settings/content/packs` and **drag the file onto the drop zone** (or
+   click to pick it). It is checked as soon as it lands; pasting the JSON still
+   works if you would rather.
 3. Read the summary it shows you, then confirm.
 4. Check `/settings/content` — the case should be listed, and
    `/settings/content/coverage` shows what it covers.
