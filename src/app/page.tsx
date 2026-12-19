@@ -47,16 +47,6 @@ export default function HomePage() {
           : "None waiting",
       urgent: session.pendingAdmission.length > 0,
     },
-    {
-      href: "/conference",
-      label: "Teaching Conference",
-      detail: session.lecture
-        ? session.lecture.status === "COMPLETED"
-          ? "Completed"
-          : session.lecture.title
-        : "None scheduled",
-      urgent: Boolean(session.lecture && session.lecture.status !== "COMPLETED"),
-    },
   ];
 
   return (

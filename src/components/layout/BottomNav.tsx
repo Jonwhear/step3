@@ -5,12 +5,17 @@ import { usePathname } from "next/navigation";
 import { useEffect } from "react";
 import { stop as stopSpeech } from "@/lib/audio/speech";
 
+/*
+ * Conference is deliberately absent. Lectures are built — the model, the
+ * sections, the click-to-jump player — but they are not work anyone is doing
+ * right now, and a tab nobody opens is a tab in the way. The route still
+ * serves, so putting the entry back is one line.
+ */
 const ITEMS = [
   { href: "/", label: "Service", icon: "▦" },
   { href: "/handoff", label: "Handoff", icon: "☰" },
   { href: "/rounds", label: "Rounds", icon: "✚" },
   { href: "/admissions", label: "Admissions", icon: "⤓" },
-  { href: "/conference", label: "Conference", icon: "◍" },
   { href: "/progress", label: "Progress", icon: "◔" },
 ] as const;
 
