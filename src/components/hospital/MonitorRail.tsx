@@ -81,7 +81,7 @@ function Row({ roomNumber, patient }: { roomNumber: string; patient: PanelPatien
     <li>
       <Link
         href={`/patients/${patient.id}`}
-        className="tap flex items-center gap-3 border-b border-ink-100 py-2.5 pl-3 transition-colors hover:bg-surface-muted"
+        className="tap flex items-center gap-3 border-b border-ink-100 px-3 py-2.5 transition-colors hover:bg-surface-muted"
       >
         <span
           aria-hidden="true"

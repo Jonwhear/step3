@@ -30,11 +30,11 @@ const FLAG_CLASS: Record<string, string> = {
 
 const CATEGORY_LABEL: Record<string, string> = {
   HISTORY: "History",
-  EXAM: "Examination",
-  LAB: "Laboratory (narrative)",
+  EXAM: "Exam",
+  LAB: "Labs (narrative)",
   IMAGING: "Imaging (narrative)",
   ECG: "ECG",
-  OTHER: "Other studies",
+  OTHER: "Other",
 };
 
 /** The recorded earlier values, named by the day they belong to. */
@@ -102,7 +102,7 @@ export function CurrentData({
           <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-500">
             Vitals
           </p>
-          <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3">
+          <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2 @lg:grid-cols-3">
             {vitals.map((vital) => (
               <div key={vital.label} className="text-sm">
                 <dt className="text-xs text-ink-400">{vital.label}</dt>
@@ -177,12 +177,11 @@ export function CurrentData({
           <SectionHeading>{CATEGORY_LABEL[category] ?? category}</SectionHeading>
           <Card className="divide-y divide-ink-100">
             {rows.map((finding) => (
-              <div
-                key={`${category}:${finding.label}`}
-                className="flex justify-between gap-4 px-3 py-1.5"
-              >
-                <span className="text-sm text-ink-600">{finding.label}</span>
-                <span className="text-right text-sm text-ink-900">{finding.value}</span>
+              <div key={`${category}:${finding.label}`} className="px-3 py-2">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-ink-400">
+                  {finding.label}
+                </p>
+                <p className="text-sm leading-snug text-ink-900">{finding.value}</p>
               </div>
             ))}
           </Card>

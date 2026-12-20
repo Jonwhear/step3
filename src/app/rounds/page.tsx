@@ -20,8 +20,8 @@ export default function RoundsPage() {
   const prefs = getPreferences(database);
 
   // Everyone on service today, finished or not. Keeping the finished ones on
-  // the list is what stops a patient disappearing the moment their note is
-  // signed, taking the grading the learner just asked for with them.
+  // the list is what stops a patient disappearing the moment their last
+  // question is answered, taking the grading with them.
   const onService = sortByRoomOrder(database, listActivePanel(database)).filter((patient) => {
     const status = roundsStatusFor(database, patient, session.today);
     return status === "DUE" || status === "COMPLETED_TODAY";
@@ -58,7 +58,6 @@ export default function RoundsPage() {
         imaging: encounter.imaging,
         findings: encounter.findings,
         priorAnswers: encounter.priorAnswers,
-        noteSignedToday: encounter.noteSignedToday,
         problems: encounter.problems.map((problem) => ({
           id: problem.id,
           label: problem.label,
@@ -80,7 +79,7 @@ export default function RoundsPage() {
   return (
     <>
       <AppHeader subtitle={session.rotation.serviceLabel} />
-      <PageShell>
+      <PageShell width="wide">
         <header className="mb-4">
           <h1 className="text-lg font-semibold text-ink-900">Rounds</h1>
           <p className="text-sm text-ink-500">{formatLongDate(session.today)}</p>
