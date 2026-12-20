@@ -10,19 +10,18 @@
 import Link from "next/link";
 
 /**
- * Read the patient, work them, write them up.
+ * Read the patient, or work them. That is the whole chart.
  *
- * Results had its own tab once. It is now part of rounds — a potassium is read
- * in order to decide something, and putting the number a tap away from the
- * decision made the learner carry it in their head. The note is its own
- * section because signing it is the end of the patient's day.
+ * Results had its own tab once, and so did the note. A potassium is read in
+ * order to decide something, and the decision *is* the note, so putting either
+ * one a tap away from the other only made the learner carry things in their
+ * head. Both now live in Rounds, side by side.
  */
-export type ChartTab = "summary" | "rounds" | "note";
+export type ChartTab = "summary" | "rounds";
 
 export const CHART_TAB_LABELS: Record<ChartTab, string> = {
   summary: "Summary",
   rounds: "Rounds",
-  note: "Note",
 };
 
 export function ChartTabs({

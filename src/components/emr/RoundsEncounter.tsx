@@ -3,24 +3,24 @@
 /**
  * One patient's rounds for one hospital day (spec V3 §10-17).
  *
- * The order is the order the work happens in: the clinical question first,
- * before any data is interpreted for the learner; then today's state.
- * Previous performance is real but historical, so it sits collapsed at the
- * bottom rather than competing with today.
- *
- * There is no sign-off button here. Answering is the whole gesture when the
- * case has no note to write, and where it has one, signing that note is what
- * ends the patient's day — pressing Submit and then pressing Done would be
+ * The day is a queue of questions: the clinical question first, before any data
+ * is interpreted for the learner, then one management question per problem on
+ * the list. Answering the last one is what ends the patient's day — there is no
+ * sign-off button, because pressing Submit and then pressing Done would be
  * saying the same thing twice.
  *
- * The same component serves the patient chart and the service walker; the
- * walker passes the note in, so its whole day is one scroll.
+ * On a wide screen the work sits left and the data sits beside it, so a chart
+ * is read across rather than scrolled through. At phone width the two stack in
+ * that same order.
+ *
+ * The same component serves the patient chart and the service walker.
  */
 
 import { useState } from "react";
 import { CurrentData } from "@/components/emr/CurrentData";
+import { ProblemQueue, type ProblemProp } from "@/components/emr/ProblemQueue";
 import { PromptCard, type PromptView } from "@/components/patient/PromptCard";
-import { Badge, Card, Disclosure, SectionHeading } from "@/components/ui";
+import { Badge, Card, Disclosure } from "@/components/ui";
 import type {
   EncounterFinding,
   EncounterLabPanel,
@@ -42,12 +42,13 @@ export interface RoundsEncounterProps {
   labPanels: EncounterLabPanel[];
   imaging: ImagingResultView[];
   findings: EncounterFinding[];
+  problems: ProblemProp[];
   priorAnswers: PriorAnswer[];
   dischargeEligible: boolean;
   showReferenceRanges: boolean;
   audio: { rate: number; voiceUri: string | null };
-  /** The day's note, when the caller wants it on this screen too. */
-  note?: React.ReactNode;
+  /** True on a chart that is a record rather than today's work. */
+  readOnly?: boolean;
   /** Rendered when the case engine has made the patient discharge-eligible. */
   discharge?: React.ReactNode;
   /** Called when answering finished the patient's day. */
@@ -65,11 +66,12 @@ export function RoundsEncounter({
   labPanels,
   imaging,
   findings,
+  problems,
   priorAnswers,
   dischargeEligible,
   showReferenceRanges,
   audio,
-  note,
+  readOnly = false,
   discharge,
   onAnswered,
 }: RoundsEncounterProps) {
@@ -77,30 +79,22 @@ export function RoundsEncounter({
   // once: answering flips the live prop, and swapping the card out at that
   // moment would throw away the explanation they are reading.
   const [askedOnArrival] = useState(() => !answeredToday);
-  const [answeredHere, setAnsweredHere] = useState(false);
 
   const completed = status === "COMPLETED_TODAY";
 
   return (
-    <div className="space-y-5">
-      {/* ---------------------------- today's work ---------------------------- */}
-      <section>
-        <SectionHeading>Today&apos;s rounds</SectionHeading>
-
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
+      {/* ------------------------------- the work ----------------------------- */}
+      <div className="space-y-4 lg:col-span-3">
         {completed ? (
-          <Card className="border-good-200 bg-good-50 p-4">
+          <Card className="border-good-200 bg-good-50 px-3 py-2">
             <p className="text-sm font-medium text-good-700">
-              Rounds complete for hospital day {hospitalDay}
-            </p>
-            <p className="mt-1 text-sm text-good-700">
-              You are finished with {patientName} today.
+              ✓ Day {hospitalDay} complete · {patientName}
             </p>
           </Card>
         ) : status === "NO_TASK" ? (
-          <Card className="p-4">
-            <p className="text-sm text-ink-600">
-              There is no rounds task for this patient today.
-            </p>
+          <Card className="px-3 py-2">
+            <p className="text-sm text-ink-500">No task today.</p>
           </Card>
         ) : prompt && askedOnArrival ? (
           <PromptCard
@@ -109,71 +103,66 @@ export function RoundsEncounter({
             prompt={prompt}
             ttsRate={audio.rate}
             voiceUri={audio.voiceUri}
-            onGraded={() => {
-              setAnsweredHere(true);
-              onAnswered?.();
-            }}
+            onGraded={() => onAnswered?.()}
           />
         ) : prompt ? (
-          <Card className="p-4">
-            <p className="text-sm text-ink-600">
-              Today&apos;s question for this patient has already been answered.
-            </p>
+          <Card className="px-3 py-2">
+            <p className="text-sm text-ink-500">✓ Today&apos;s question answered.</p>
           </Card>
-        ) : (
-          <Card className="p-4">
-            <p className="text-sm text-ink-600">
-              This case has no rounds question. Review the data and settle the
-              plan.
-            </p>
-          </Card>
-        )}
-      </section>
+        ) : null}
 
-      {dischargeEligible && !completed ? <Badge tone="good">Discharge eligible</Badge> : null}
+        {dischargeEligible && !completed ? <Badge tone="good">Discharge eligible</Badge> : null}
 
-      {/* ------------------------------ the data ------------------------------ */}
-      <section>
-        <SectionHeading>Current data</SectionHeading>
-        <CurrentData
-          vitals={vitals}
-          labPanels={labPanels}
-          imaging={imaging}
-          findings={findings}
-          showReferenceRanges={showReferenceRanges}
+        <ProblemQueue
+          patientId={patientId}
+          hospitalDay={hospitalDay}
+          problems={problems}
+          readOnly={readOnly}
         />
-      </section>
 
-      {/* -------------------------------- note -------------------------------- */}
-      {note ? (
-        <section>
-          <SectionHeading>Progress note · Hospital day {hospitalDay}</SectionHeading>
-          {note}
-        </section>
-      ) : null}
+        {discharge ?? null}
 
-      {discharge ? <section>{discharge}</section> : null}
-
-      {/* -------------------------- previous performance ---------------------- */}
-      {priorAnswers.length > 0 ? (
-        <Disclosure summary={`Previous performance (${priorAnswers.length})`}>
-          <ul className="space-y-2">
-            {priorAnswers.map((answer) => (
-              <li key={answer.id} className="flex items-start justify-between gap-3">
-                <span className="min-w-0">
-                  <span className="block text-sm text-ink-800">{answer.promptText}</span>
-                  <span className="block text-xs text-ink-400">
-                    {answer.stage.toLowerCase()} · {formatShortDate(answer.date)}
+        {priorAnswers.length > 0 ? (
+          <Disclosure summary={`History (${priorAnswers.length})`}>
+            <ul className="space-y-2">
+              {priorAnswers.map((answer) => (
+                <li key={answer.id} className="flex items-start justify-between gap-3">
+                  <span className="min-w-0">
+                    <span className="block text-sm text-ink-800">{answer.promptText}</span>
+                    <span className="block font-mono text-[11px] text-ink-400">
+                      {answer.stage.toLowerCase()} · {formatShortDate(answer.date)}
+                    </span>
                   </span>
-                </span>
-                <Badge tone={answer.correct ? "good" : "warn"}>
-                  {answer.correct ? "Correct" : "Missed"}
-                </Badge>
-              </li>
-            ))}
-          </ul>
-        </Disclosure>
-      ) : null}
+                  <span
+                    aria-label={answer.correct ? "Correct" : "Missed"}
+                    className={`shrink-0 font-mono text-sm ${
+                      answer.correct ? "text-good-700" : "text-warn-700"
+                    }`}
+                  >
+                    {answer.correct ? "✓" : "✕"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </Disclosure>
+        ) : null}
+      </div>
+
+      {/* ------------------------------- the data ----------------------------- */}
+      <div className="@container lg:col-span-2">
+        <div className="lg:sticky lg:top-4">
+          <h2 className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-500">
+            Data
+          </h2>
+          <CurrentData
+            vitals={vitals}
+            labPanels={labPanels}
+            imaging={imaging}
+            findings={findings}
+            showReferenceRanges={showReferenceRanges}
+          />
+        </div>
+      </div>
     </div>
   );
 }

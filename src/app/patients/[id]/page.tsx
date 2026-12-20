@@ -7,7 +7,6 @@ import { Card, Disclosure, SectionHeading } from "@/components/ui";
 import { ChartTabs, parseChartTab, type ChartTab } from "@/components/emr/ChartTabs";
 import { HospitalCourse } from "@/components/emr/HospitalCourse";
 import { PatientHeader } from "@/components/emr/PatientHeader";
-import { DailyNote } from "@/components/emr/DailyNote";
 import { RoundsEncounter } from "@/components/emr/RoundsEncounter";
 import { TeachingPoint } from "@/components/emr/TeachingPoint";
 import { buildHospitalCourse, lastPlanSignedDate } from "@/domain/chart";
@@ -36,9 +35,13 @@ export const dynamic = "force-dynamic";
  * a patient — read them, and work them.
  *
  * Summary is the record: how they presented, what was handed over, and the
- * problem-based course as the learner's own signed plans have written it.
- * Rounds is today's work, and it holds the data the old Results tab used to,
- * because the point of looking at a potassium is the decision you make with it.
+ * problem-based course as the learner's own answers have written it. Rounds is
+ * today's work — the question, the management questions under each problem, and
+ * the data beside them, because the point of looking at a potassium is the
+ * decision you make with it.
+ *
+ * Results had its own tab once, and so did the note. Both were places you went
+ * to do part of one job; they are now one screen laid out across.
  */
 export default async function PatientPage({
   params,
@@ -102,13 +105,10 @@ export default async function PatientPage({
     row ? { id: row.id, roomNumber: row.roomNumber, name: row.patientName } : null;
 
   const available: ChartTab[] = ["summary"];
-  if (!undifferentiated && !isDischarged) {
-    available.push("rounds");
-    if (encounter.problems.length > 0) available.push("note");
-  }
+  if (!undifferentiated && !isDischarged) available.push("rounds");
   const tab = parseChartTab(requestedTab, available);
 
-  const noteProblems = encounter.problems.map((problem) => ({
+  const problems = encounter.problems.map((problem) => ({
     id: problem.id,
     label: problem.label,
     assessmentText: problem.assessmentText,
@@ -144,7 +144,7 @@ export default async function PatientPage({
       />
       <ChartTabs patientId={patient.id} active={tab} available={available} />
 
-      <PageShell>
+      <PageShell width={tab === "rounds" ? "wide" : "reading"}>
         <Link href="/" className="text-xs font-medium text-clinical-600">
           ‹ Back to service
         </Link>
@@ -152,29 +152,24 @@ export default async function PatientPage({
         {/* --- state-specific calls to action ----------------------------- */}
         {undifferentiated ? (
           <Card className="mt-4 border-warn-200 bg-warn-50 p-3">
-            <p className="text-sm text-warn-700">
-              This patient is waiting in the emergency department. Open
-              Admissions to work them up.
-            </p>
+            <p className="text-sm text-warn-700">In the ED, not yet worked up.</p>
             <Link
               href="/admissions"
               className="mt-2 inline-flex h-10 items-center rounded-lg bg-clinical-600 px-4 text-sm font-semibold text-white"
             >
-              Go to admission
+              Admit ›
             </Link>
           </Card>
         ) : null}
 
         {patient.state === "PENDING_HANDOFF" ? (
           <Card className="mt-4 border-clinical-200 bg-clinical-50 p-3">
-            <p className="text-sm text-clinical-700">
-              This patient is on the handoff list and has not been accepted yet.
-            </p>
+            <p className="text-sm text-clinical-700">On the handoff list, not accepted.</p>
             <Link
               href="/handoff"
               className="mt-2 inline-flex h-10 items-center rounded-lg bg-clinical-600 px-4 text-sm font-semibold text-white"
             >
-              Go to handoff
+              Handoff ›
             </Link>
           </Card>
         ) : null}
@@ -259,6 +254,7 @@ export default async function PatientPage({
               labPanels={encounter.labPanels}
               imaging={encounter.imaging}
               findings={encounter.findings}
+              problems={problems}
               priorAnswers={encounter.priorAnswers}
               dischargeEligible={encounter.dischargeEligible}
               showReferenceRanges={prefs.labs.showReferenceRanges}
@@ -283,23 +279,6 @@ export default async function PatientPage({
                   />
                 ) : null
               }
-            />
-          </div>
-        ) : null}
-
-        {/* -------------------------------- note --------------------------- */}
-        {tab === "note" ? (
-          <div className="mt-4 space-y-4">
-            <SectionHeading>
-              Progress note ·{" "}
-              {encounterDayLabel(template.careSetting, encounter.hospitalDay)}
-            </SectionHeading>
-            <DailyNote
-              patientId={patient.id}
-              patientName={patient.patientName}
-              hospitalDay={encounter.hospitalDay}
-              problems={noteProblems}
-              signedToday={encounter.noteSignedToday}
             />
           </div>
         ) : null}

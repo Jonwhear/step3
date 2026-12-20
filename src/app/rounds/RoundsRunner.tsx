@@ -5,8 +5,8 @@
  *
  * The list holds everyone on service today — those still owed work and those
  * already finished — so a patient does not vanish out from under the learner
- * the moment they sign the note, and the grading they just asked for stays on
- * screen until they choose to move on.
+ * the moment they answer the last question, and the grading they just asked for
+ * stays on screen until they choose to move on.
  *
  * The encounter itself is the same component the chart uses. All this adds is
  * the walk.
@@ -16,21 +16,18 @@ import Link from "next/link";
 import { useState } from "react";
 import { Badge, EmptyState } from "@/components/ui";
 import { Avatar } from "@/components/patient/Avatar";
-import { DailyNote, type ProblemProp } from "@/components/emr/DailyNote";
 import { RoundsEncounter } from "@/components/emr/RoundsEncounter";
 import type { RoundsEncounterProps } from "@/components/emr/RoundsEncounter";
 import { resolvePatientVisual } from "@/lib/assets";
 
 export interface RoundsStop
-  extends Omit<RoundsEncounterProps, "audio" | "showReferenceRanges" | "note"> {
+  extends Omit<RoundsEncounterProps, "audio" | "showReferenceRanges"> {
   initials: string;
   roomNumber: string;
   age: string;
   diagnosis: string;
   roundsCompleted: number;
   minimumRounds: number;
-  problems: ProblemProp[];
-  noteSignedToday: boolean;
 }
 
 export function RoundsRunner({
@@ -109,17 +106,6 @@ export function RoundsRunner({
         {...stop}
         audio={audio}
         showReferenceRanges={showReferenceRanges}
-        note={
-          stop.problems.length > 0 ? (
-            <DailyNote
-              patientId={stop.patientId}
-              patientName={stop.patientName}
-              hospitalDay={stop.hospitalDay}
-              problems={stop.problems}
-              signedToday={stop.noteSignedToday}
-            />
-          ) : null
-        }
       />
 
       <div className="flex gap-2">

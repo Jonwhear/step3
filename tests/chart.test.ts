@@ -10,7 +10,10 @@ import {
   removeProblem,
   renderPlanAsNote,
   scorePlan,
+  scoreProblem,
+  setProblemSelections,
   togglePlanSelection,
+  unansweredProblems,
 } from "@/domain/chart";
 import { createPatientInstance } from "@/domain/patients";
 import { closeTestDb, createTestDb, seedProfile, type TestContext } from "./helpers";
@@ -128,6 +131,65 @@ describe("assessment and plan", () => {
     expect(score.missedProblems.length).toBeGreaterThan(0);
     // Nothing added means nothing scored, but also nothing penalised.
     expect(score.selectedCount).toBe(0);
+  });
+
+  it("grades one problem on its own, not the whole plan", () => {
+    const [first, second] = listCaseProblems(ctx.db, CASE_ID);
+    if (!first || !second) throw new Error("fixture: need two problems");
+    addProblem(ctx.db, patientId, first.id);
+    addProblem(ctx.db, patientId, second.id);
+
+    const options = buildChart(ctx.db, patientId, CASE_ID).find((p) => p.id === first.id)?.options;
+    const required = options?.filter((o) => o.classification === "REQUIRED") ?? [];
+    const firstRequired = required[0];
+    if (!firstRequired) throw new Error("fixture: no required option");
+
+    setProblemSelections(ctx.db, patientId, first.id, [firstRequired.id]);
+
+    const verdict = scoreProblem(ctx.db, patientId, CASE_ID, first.id);
+    expect(verdict?.answered).toBe(true);
+    expect(verdict?.requiredChosen).toBe(1);
+    expect(verdict?.requiredTotal).toBe(required.length);
+    // The other problem's misses are its own business.
+    expect(verdict?.missedRequired.every((l) => l.problemLabel === first.label)).toBe(true);
+
+    const untouched = scoreProblem(ctx.db, patientId, CASE_ID, second.id);
+    expect(untouched?.answered).toBe(false);
+  });
+
+  it("replaces a problem's selections wholesale on each commit", () => {
+    const problem = listCaseProblems(ctx.db, CASE_ID)[0];
+    if (!problem) throw new Error("no problem");
+    addProblem(ctx.db, patientId, problem.id);
+    const options = buildChart(ctx.db, patientId, CASE_ID)[0]?.options ?? [];
+    const [a, b] = options;
+    if (!a || !b) throw new Error("fixture: need two options");
+
+    setProblemSelections(ctx.db, patientId, problem.id, [a.id, b.id]);
+    expect(scoreProblem(ctx.db, patientId, CASE_ID, problem.id)?.chosen.length).toBe(2);
+
+    // Amending drops what was deselected rather than adding to it.
+    setProblemSelections(ctx.db, patientId, problem.id, [b.id]);
+    const after = scoreProblem(ctx.db, patientId, CASE_ID, problem.id);
+    expect(after?.chosen.map((l) => l.optionLabel)).toEqual([b.label]);
+  });
+
+  it("counts a problem as answered once anything is chosen", () => {
+    const problem = listCaseProblems(ctx.db, CASE_ID)[0];
+    if (!problem) throw new Error("no problem");
+    addProblem(ctx.db, patientId, problem.id);
+
+    // A plan saved before per-problem grading existed reads correctly: there
+    // is no separate marker to keep in step, only the selections themselves.
+    expect(unansweredProblems(ctx.db, patientId, CASE_ID).map((p) => p.id)).toContain(problem.id);
+
+    const option = buildChart(ctx.db, patientId, CASE_ID)[0]?.options[0];
+    if (!option) throw new Error("no option");
+    togglePlanSelection(ctx.db, patientId, problem.id, option.id);
+
+    expect(unansweredProblems(ctx.db, patientId, CASE_ID).map((p) => p.id)).not.toContain(
+      problem.id,
+    );
   });
 
   it("renders the plan as a note", () => {

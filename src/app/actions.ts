@@ -25,12 +25,10 @@ import {
 } from "@/domain/cases";
 import {
   addProblem,
-  buildChart,
-  planSnapshot,
   resolveProblem,
-  renderPlanAsNote,
-  scorePlan,
-  togglePlanSelection,
+  scoreProblem,
+  setProblemSelections,
+  type PlanScoreLine,
 } from "@/domain/chart";
 import { describeEvidence } from "@/domain/content/provenance";
 import { completeRoundIfDone } from "@/domain/rounds";
@@ -549,7 +547,7 @@ export async function addProblemAction(formData: FormData): Promise<void> {
 }
 
 /**
- * Resolves a problem: off the active note, still in the hospital course.
+ * Resolves a problem: off the active list, still in the hospital course.
  *
  * Problems are not deleted. One that was real yesterday is part of the record,
  * and the row is also what stops it being put straight back on the list by the
@@ -566,92 +564,79 @@ export async function resolveProblemAction(formData: FormData): Promise<void> {
   revalidateAll();
 }
 
-export async function togglePlanSelectionAction(formData: FormData): Promise<void> {
-  const patientId = String(formData.get("patientId") ?? "");
-  const problemId = String(formData.get("problemId") ?? "");
-  const optionId = String(formData.get("optionId") ?? "");
-  if (!patientId || !problemId || !optionId) return;
-  togglePlanSelection(db(), patientId, problemId, optionId);
-  revalidateAll();
+/* ------------------------------ one problem ------------------------------- */
+
+/** A line of feedback: what was chosen or missed, and why it matters. */
+export interface VerdictLine {
+  label: string;
+  why: string;
 }
 
-export interface PlanSignState {
-  status: "idle" | "signed";
-  score?: number;
-  maxScore?: number;
-  requiredSelected?: number;
+export interface ProblemAnswerState {
+  status: "idle" | "answered";
+  problemId?: string;
+  requiredChosen?: number;
   requiredTotal?: number;
-  missedRequired?: { problemLabel: string; optionLabel: string; feedbackText: string }[];
-  harmful?: { problemLabel: string; optionLabel: string; feedbackText: string }[];
-  missedProblems?: string[];
-  note?: string;
+  right?: VerdictLine[];
+  missed?: VerdictLine[];
+  harmful?: VerdictLine[];
+  /** True when this answer was the last thing the patient owed today. */
+  dayClosed?: boolean;
   error?: string;
 }
 
+const asLine = (line: PlanScoreLine): VerdictLine => ({
+  label: line.optionLabel,
+  why: line.feedbackText,
+});
+
 /**
- * Signs the plan: this is the moment it is graded. Selections themselves are
- * free to change until now, so an unfinished plan is never penalised.
+ * Commits one problem's management and grades it on the spot.
+ *
+ * Grading per problem rather than per note is the whole point: the learner
+ * finds out while the reasoning is still in their head, instead of collecting
+ * four verdicts at once after the thinking is over. Answering the last problem
+ * closes the patient's day, so there is nothing to sign afterwards.
  */
-export async function signPlanAction(
-  _prev: PlanSignState,
+export async function answerProblemAction(
+  _prev: ProblemAnswerState,
   formData: FormData,
-): Promise<PlanSignState> {
+): Promise<ProblemAnswerState> {
   const patientId = String(formData.get("patientId") ?? "");
+  const problemId = String(formData.get("problemId") ?? "");
+  if (!patientId || !problemId) return { status: "idle", error: "Missing patient or problem." };
+
   const database = db();
   const patient = getPatient(database, patientId);
   if (!patient) return { status: "idle", error: "Patient not found." };
 
-  const score = scorePlan(database, patient.id, patient.caseId);
-  const today = todayIso();
-  const chart = buildChart(database, patient.id, patient.caseId);
+  const optionIds = formData.getAll("optionId").map(String).filter(Boolean);
+  setProblemSelections(database, patient.id, problemId, optionIds);
 
-  recordStudyEvent(database, {
-    eventType: "PLAN_SIGNED",
-    patientInstanceId: patient.id,
-    caseId: patient.caseId,
-    metadata: {
-      score: score.score,
-      maxScore: score.maxScore,
-      requiredSelected: score.requiredSelected,
-      requiredTotal: score.requiredTotal,
-      harmfulCount: score.harmful.length,
-      // The chart record of what was signed. Written here rather than
-      // recomputed later, so revising the plan tomorrow cannot rewrite what
-      // this note said today.
-      hospitalDay: hospitalDayOn(patient, today),
-      problems: planSnapshot(chart),
-    },
-    date: today,
-  });
+  const verdict = scoreProblem(database, patient.id, patient.caseId, problemId);
+  if (!verdict) return { status: "idle", error: "Problem not found." };
+
+  const today = todayIso();
   touchPatient(database, patient, today);
 
-  // Signing the note *is* signing off the patient for the day. If the question
-  // is already answered, this closes the day; if it is not, the day stays open
-  // until it is.
+  // Answering is signing. When this was the last open question the patient's
+  // day closes here, with the plan written to the record as it now stands.
   const refreshed = getPatient(database, patient.id);
   const template = getCaseById(database, patient.caseId);
-  if (refreshed && template) completeRoundIfDone(database, refreshed, template, today);
+  const dayClosed =
+    refreshed && template ? completeRoundIfDone(database, refreshed, template, today) : false;
 
   revalidateAll();
 
   return {
-    status: "signed",
-    score: score.score,
-    maxScore: score.maxScore,
-    requiredSelected: score.requiredSelected,
-    requiredTotal: score.requiredTotal,
-    missedRequired: score.missedRequired.map((l) => ({
-      problemLabel: l.problemLabel,
-      optionLabel: l.optionLabel,
-      feedbackText: l.feedbackText,
-    })),
-    harmful: score.harmful.map((l) => ({
-      problemLabel: l.problemLabel,
-      optionLabel: l.optionLabel,
-      feedbackText: l.feedbackText,
-    })),
-    missedProblems: score.missedProblems,
-    note: renderPlanAsNote(chart),
+    status: "answered",
+    problemId,
+    requiredChosen: verdict.requiredChosen,
+    requiredTotal: verdict.requiredTotal,
+    right: verdict.chosen.filter((l) => l.classification === "REQUIRED").map(asLine),
+    missed: verdict.missedRequired.map(asLine),
+    harmful: verdict.harmful.map(asLine),
+    dayClosed,
   };
 }
 

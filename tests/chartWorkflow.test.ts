@@ -19,8 +19,10 @@ import {
   listCaseProblems,
   planSnapshot,
   resolveProblem,
+  setProblemSelections,
   syncEmergedProblems,
   togglePlanSelection,
+  unansweredProblems,
 } from "@/domain/chart";
 import {
   acceptHandoffPatient,
@@ -355,40 +357,40 @@ describe("walking the ward", () => {
 });
 
 describe("what the chart offers", () => {
-  it("has no Results tab: results live in rounds", () => {
+  it("has two tabs: read the patient, or work them", () => {
     const source = readFileSync("src/components/emr/ChartTabs.tsx", "utf8");
     const labels = source.slice(source.indexOf("CHART_TAB_LABELS"), source.indexOf("export function"));
     expect(labels).toContain("summary:");
     expect(labels).toContain("rounds:");
+    // Results had a tab once, and so did the note. Both are part of rounds now.
     expect(labels).not.toContain("results:");
     expect(labels).not.toContain("chart:");
+    expect(labels).not.toContain("note:");
   });
 
-  it("keeps questions out of the note section", () => {
+  it("works the whole patient on one screen", () => {
     const page = readFileSync("src/app/patients/[id]/page.tsx", "utf8");
-    const noteTab = page.slice(page.indexOf("{/* -------------------------------- note"));
-    // The discharge question is a clinical decision, so it belongs with the
-    // other one on Rounds, not in the middle of the day's note.
-    expect(noteTab).not.toContain("DischargeFlow");
-    expect(noteTab).toContain("<DailyNote");
-
-    const roundsTab = page.slice(
-      page.indexOf("{/* ------------------------------- rounds"),
-      page.indexOf("{/* -------------------------------- note"),
-    );
+    // Nothing is a tap away from the decision it informs: the questions, the
+    // problems and the data are one screen, laid out across.
+    expect(page).not.toContain("DailyNote");
+    const roundsTab = page.slice(page.indexOf("{/* ------------------------------- rounds"));
     expect(roundsTab).toContain("DischargeFlow");
-    // …and rounds no longer carries a card pointing at a tab in the header.
+    expect(roundsTab).toContain("problems={problems}");
     expect(roundsTab).not.toContain("Open the note");
+    // …and the screen is wide, because two columns need the room.
+    expect(page).toContain('width={tab === "rounds" ? "wide" : "reading"}');
   });
 
-  it("describes a signed note as a note, and lets it be amended", () => {
-    const note = readFileSync("src/components/emr/DailyNote.tsx", "utf8");
-    // "Rounds complete" belongs on Rounds; this tab talks about the note.
-    expect(note).not.toContain("rounds complete for hospital day");
-    expect(note).toContain("This note has been signed for hospital day");
-    // A signed note is still readable, and correctable.
-    expect(note).toContain("Amend note");
-    expect(note).toContain("✓ Note signed");
+  it("commits one problem at a time, and lets an answer be changed", () => {
+    const queue = readFileSync("src/components/emr/ProblemQueue.tsx", "utf8");
+    // One commit per problem, graded there and then.
+    expect(queue).toContain("answerProblemAction");
+    expect(queue).toContain("Commit");
+    // An answered problem collapses to a line, with a way back into it.
+    expect(queue).toContain("setAmending(true)");
+    expect(queue).toContain("Re-commit");
+    // Nothing writes a selection on every tick any more.
+    expect(queue).not.toContain("togglePlanSelectionAction");
   });
 
   it("collapses concepts and hides the teaching point until asked for", () => {
@@ -469,7 +471,7 @@ describe("problems that arise during the admission", () => {
 });
 
 describe("what ends the patient's day", () => {
-  it("is the answer alone when the case has no note to write", () => {
+  it("is the answer alone when the case authors no problems", () => {
     const patient = acceptFirstPatient();
     const template = getCaseById(ctx.db, patient.caseId);
     if (!template) throw new Error("case vanished");
@@ -478,18 +480,18 @@ describe("what ends the patient's day", () => {
     const prompt = getCasePrompts(ctx.db, patient.caseId, "ROUNDS")[0];
     if (!prompt) throw new Error("fixture: no rounds prompt");
 
-    expect(outstandingWork(ctx.db, patient, DAY_2)).toEqual({ question: true, note: false });
+    expect(outstandingWork(ctx.db, patient, DAY_2)).toEqual({ question: true, plan: false });
     expect(completeRoundIfDone(ctx.db, patient, template, DAY_2)).toBe(false);
 
     answerOn(patient.id, prompt.id, DAY_2);
-    expect(outstandingWork(ctx.db, patient, DAY_2)).toEqual({ question: false, note: false });
+    expect(outstandingWork(ctx.db, patient, DAY_2)).toEqual({ question: false, plan: false });
     expect(completeRoundIfDone(ctx.db, patient, template, DAY_2)).toBe(true);
     expect(roundsStatusFor(ctx.db, getPatient(ctx.db, patient.id)!, DAY_2)).toBe(
       "COMPLETED_TODAY",
     );
   });
 
-  it("waits for the note when the case has one, then ends on signing", () => {
+  it("waits for every problem's management, then ends on the last answer", () => {
     const patient = acceptFirstPatient();
     const withProblems = ctx.handle.sqlite
       .prepare("SELECT case_id FROM case_problem LIMIT 1")
@@ -509,21 +511,28 @@ describe("what ends the patient's day", () => {
     if (!prompt) throw new Error("fixture: no rounds prompt");
     answerOn(moved.id, prompt.id, DAY_2);
 
-    // Answered, but the note is still owed, so the day stays open.
-    expect(outstandingWork(ctx.db, moved, DAY_2)).toEqual({ question: false, note: true });
+    // The admitting problem is on the list and owes an answer, so the day is
+    // still open even though the question is done.
+    syncEmergedProblems(ctx.db, moved.id, moved.caseId, 2);
+    const open = unansweredProblems(ctx.db, moved.id, moved.caseId);
+    expect(open.length).toBeGreaterThan(0);
+    expect(outstandingWork(ctx.db, moved, DAY_2)).toEqual({ question: false, plan: true });
     expect(completeRoundIfDone(ctx.db, moved, template, DAY_2)).toBe(false);
 
-    recordStudyEvent(ctx.db, {
-      eventType: "PLAN_SIGNED",
-      patientInstanceId: moved.id,
-      caseId: moved.caseId,
-      metadata: { hospitalDay: 2, problems: [] },
-      date: DAY_2,
-    });
-    expect(outstandingWork(ctx.db, moved, DAY_2)).toEqual({ question: false, note: false });
+    // Answering the last one closes it, and writes the plan to the record —
+    // there is no separate signing step to perform afterwards.
+    for (const problem of open) {
+      const option = problem.options[0];
+      if (!option) throw new Error("fixture: problem with no options");
+      setProblemSelections(ctx.db, moved.id, problem.id, [option.id]);
+    }
+    expect(outstandingWork(ctx.db, moved, DAY_2)).toEqual({ question: false, plan: false });
     expect(completeRoundIfDone(ctx.db, moved, template, DAY_2)).toBe(true);
+    expect(
+      buildHospitalCourse(ctx.db, moved.id, moved.caseId).active.flatMap((p) => p.planItems),
+    ).not.toHaveLength(0);
 
-    // Idempotent: a second signing does not spend another round.
+    // Idempotent: closing the day twice does not spend another round.
     const after = getPatient(ctx.db, moved.id);
     if (!after) throw new Error("patient vanished");
     expect(completeRoundIfDone(ctx.db, after, template, DAY_2)).toBe(false);

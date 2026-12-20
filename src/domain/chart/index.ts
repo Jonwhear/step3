@@ -531,6 +531,111 @@ export function scorePlan(db: Db, patientId: string, caseId: string): PlanScore 
   return result;
 }
 
+/* ------------------------- one problem at a time -------------------------- */
+
+export interface ProblemVerdict {
+  problemId: string;
+  label: string;
+  /** True once the learner has committed an answer to this problem. */
+  answered: boolean;
+  requiredTotal: number;
+  requiredChosen: number;
+  chosen: PlanScoreLine[];
+  missedRequired: PlanScoreLine[];
+  harmful: PlanScoreLine[];
+}
+
+/**
+ * Scores a single problem's management.
+ *
+ * The note used to be graded in one lump when it was signed, which meant the
+ * learner found out about four problems at once and after the thinking was
+ * over. A problem is a question; a question deserves its answer immediately.
+ *
+ * "Answered" is simply having chosen something. There is no separate marker
+ * to keep in step, and a plan saved before this existed reads correctly.
+ */
+export function scoreProblem(
+  db: Db,
+  patientId: string,
+  caseId: string,
+  problemId: string,
+): ProblemVerdict | null {
+  const problem = buildChart(db, patientId, caseId).find((p) => p.id === problemId);
+  if (!problem) return null;
+
+  const verdict: ProblemVerdict = {
+    problemId,
+    label: problem.label,
+    answered: problem.options.some((o) => o.selected),
+    requiredTotal: 0,
+    requiredChosen: 0,
+    chosen: [],
+    missedRequired: [],
+    harmful: [],
+  };
+
+  for (const option of problem.options) {
+    const line: PlanScoreLine = {
+      problemLabel: problem.label,
+      optionLabel: option.label,
+      classification: option.classification,
+      feedbackText: option.feedbackText,
+      missed: false,
+    };
+
+    if (option.classification === "REQUIRED") {
+      verdict.requiredTotal += 1;
+      if (option.selected) verdict.requiredChosen += 1;
+      else verdict.missedRequired.push({ ...line, missed: true });
+    }
+
+    if (!option.selected) continue;
+    verdict.chosen.push(line);
+    if (option.classification === "CONTRAINDICATED" || option.classification === "UNNECESSARY") {
+      verdict.harmful.push(line);
+    }
+  }
+
+  return verdict;
+}
+
+/** Replaces this problem's selections wholesale. One answer, one commit. */
+export function setProblemSelections(
+  db: Db,
+  patientId: string,
+  problemId: string,
+  optionIds: readonly string[],
+): void {
+  db.transaction((tx) => {
+    tx.delete(t.patientPlanSelection)
+      .where(
+        and(
+          eq(t.patientPlanSelection.patientInstanceId, patientId),
+          eq(t.patientPlanSelection.problemId, problemId),
+        ),
+      )
+      .run();
+    for (const optionId of optionIds) {
+      tx.insert(t.patientPlanSelection)
+        .values({ patientInstanceId: patientId, optionId, problemId, createdAt: nowIso() })
+        .onConflictDoNothing()
+        .run();
+    }
+  });
+}
+
+/** Problems still owed an answer today. The day's queue, after the question. */
+export function unansweredProblems(
+  db: Db,
+  patientId: string,
+  caseId: string,
+): ProblemView[] {
+  return buildChart(db, patientId, caseId).filter(
+    (problem) => problem.added && !problem.options.some((o) => o.selected),
+  );
+}
+
 /** Renders the current plan as note-like text (spec §20). */
 export function renderPlanAsNote(chart: ProblemView[]): string {
   const lines: string[] = [];

@@ -24,8 +24,10 @@ import { caseHasRoundsTask, getCaseFindings, getCasePrompts, promptChoices } fro
 import {
   buildChart,
   lastPlanSignedDate,
-  listCaseProblems,
+  planSnapshot,
+  scorePlan,
   syncEmergedProblems,
+  unansweredProblems,
   type ProblemView,
 } from "@/domain/chart";
 import { buildImagingViews, buildLabPanels, type ImagingResultView, type LabPanelView } from "@/domain/labs";
@@ -61,14 +63,14 @@ export function roundsStatusFor(
 /**
  * What this patient still owes today.
  *
- * There are only ever two pieces: the question, and the note. Whichever of them
- * the case actually has must be done, and when the last one is, the patient's
- * day is over — there is no separate "I am finished" button to press, because
- * pressing Submit and then pressing Done says the same thing twice.
+ * Two pieces: the rounds question, and a management answer for every problem on
+ * the list. Whichever of them the case actually has must be done, and when the
+ * last one is, the patient's day is over — there is no "I am finished" button,
+ * because answering the last question already says it.
  */
 export interface RoundWork {
   question: boolean;
-  note: boolean;
+  plan: boolean;
 }
 
 export function outstandingWork(
@@ -81,11 +83,13 @@ export function outstandingWork(
     ? prompts[patient.currentRoundPromptIndex % prompts.length]
     : undefined;
 
-  const hasProblems = listCaseProblems(db, patient.caseId).length > 0;
-
   return {
     question: prompt ? !hasAnsweredPromptOn(db, patient.id, prompt.id, today) : false,
-    note: hasProblems ? lastPlanSignedDate(db, patient.id) !== today : false,
+    // A problem on the list with no management chosen is a question the
+    // learner has not answered yet. Once every problem has an answer there is
+    // nothing left to write, so the day closes on the answers themselves
+    // rather than on a separate signing gesture.
+    plan: unansweredProblems(db, patient.id, patient.caseId).length > 0,
   };
 }
 
@@ -99,6 +103,35 @@ export function outstandingWork(
  * Idempotent for the day, so a double submit cannot spend two rounds of a case
  * that only has so many questions in it.
  */
+/**
+ * Writes the day's plan to the record.
+ *
+ * Signing used to be its own button; the plan is now committed one problem at a
+ * time, so the record is written when the day closes. Later days overwrite
+ * earlier ones in the course view, so this is a snapshot and not a diff.
+ */
+function recordPlanSnapshot(db: Db, patient: t.PatientInstanceRow, today: IsoDate): void {
+  const chart = buildChart(db, patient.id, patient.caseId);
+  if (!chart.some((problem) => problem.added)) return;
+
+  const score = scorePlan(db, patient.id, patient.caseId);
+  recordStudyEvent(db, {
+    eventType: "PLAN_SIGNED",
+    patientInstanceId: patient.id,
+    caseId: patient.caseId,
+    metadata: {
+      score: score.score,
+      maxScore: score.maxScore,
+      requiredSelected: score.requiredSelected,
+      requiredTotal: score.requiredTotal,
+      harmfulCount: score.harmful.length,
+      hospitalDay: hospitalDayOn(patient, today),
+      problems: planSnapshot(chart),
+    },
+    date: today,
+  });
+}
+
 export function completeRoundIfDone(
   db: Db,
   patient: t.PatientInstanceRow,
@@ -109,10 +142,11 @@ export function completeRoundIfDone(
   if (roundsStatusFor(db, patient, today) !== "DUE") return false;
 
   const work = outstandingWork(db, patient, today);
-  if (work.question || work.note) return false;
+  if (work.question || work.plan) return false;
 
   // While `hospitalDayOn` still reports the day being closed, not the next one.
   recordObservations(db, patient, today);
+  recordPlanSnapshot(db, patient, today);
   advancePatientAfterRounds(
     db,
     patient,
