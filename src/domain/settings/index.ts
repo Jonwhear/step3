@@ -18,6 +18,7 @@ export const SETTINGS_KEYS = {
   fontSize: "appearance.fontSize",
   density: "appearance.density",
   accent: "appearance.accent",
+  skin: "appearance.skin",
   showLabReferenceRanges: "labs.showReferenceRanges",
   workloadIntensity: "scheduler.workloadIntensity",
   maxCensus: "scheduler.maxCensus",
@@ -41,6 +42,18 @@ export type Density = (typeof DENSITIES)[number];
 export const ACCENTS = ["clinical", "teal", "indigo", "slate"] as const;
 export type Accent = (typeof ACCENTS)[number];
 
+/**
+ * The interface's whole visual world (spec V4).
+ *
+ * `clinical` is the original: light institutional neutrals with a blue accent,
+ * following the theme preference. `monitor` is the bedside instrument — near
+ * black, monospaced data, state carried on the edge of each row — and it is
+ * dark whatever the theme says, because an instrument panel that goes white in
+ * the morning is not an instrument panel.
+ */
+export const SKINS = ["clinical", "monitor"] as const;
+export type Skin = (typeof SKINS)[number];
+
 export const INTENSITIES = ["light", "standard", "high"] as const;
 export type Intensity = (typeof INTENSITIES)[number];
 
@@ -55,6 +68,7 @@ export interface AppearancePreferences {
   fontSize: FontSize;
   density: Density;
   accent: Accent;
+  skin: Skin;
 }
 
 export interface LabPreferences {
@@ -132,6 +146,7 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
     fontSize: "standard",
     density: "comfortable",
     accent: "clinical",
+    skin: "clinical",
   },
   labs: { showReferenceRanges: true },
   scheduler: {
@@ -168,6 +183,7 @@ export function getPreferences(db: Db): UserPreferences {
         DEFAULT_PREFERENCES.appearance.density,
       ),
       accent: oneOf(s[SETTINGS_KEYS.accent], ACCENTS, DEFAULT_PREFERENCES.appearance.accent),
+      skin: oneOf(s[SETTINGS_KEYS.skin], SKINS, DEFAULT_PREFERENCES.appearance.skin),
     },
     labs: {
       // Absent means "not set yet", which must read as the ON default.
@@ -208,6 +224,7 @@ export function resetPreferences(db: Db): void {
   setSetting(db, SETTINGS_KEYS.fontSize, d.appearance.fontSize);
   setSetting(db, SETTINGS_KEYS.density, d.appearance.density);
   setSetting(db, SETTINGS_KEYS.accent, d.appearance.accent);
+  setSetting(db, SETTINGS_KEYS.skin, d.appearance.skin);
   setSetting(db, SETTINGS_KEYS.showLabReferenceRanges, String(d.labs.showReferenceRanges));
   setSetting(db, SETTINGS_KEYS.workloadIntensity, d.scheduler.workloadIntensity);
   setSetting(db, SETTINGS_KEYS.maxCensus, String(d.scheduler.maxCensus));

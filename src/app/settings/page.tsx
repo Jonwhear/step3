@@ -69,6 +69,16 @@ export default function SettingsPage() {
           <SectionHeading>Appearance</SectionHeading>
           <Card className="space-y-5 p-4">
             <SegmentedPreference
+              label="Interface"
+              hint="Monitor bay is the bedside instrument: dark, monospaced, with vitals on the board. It ignores the theme setting below."
+              settingKey={SETTINGS_KEYS.skin}
+              value={prefs.appearance.skin}
+              options={[
+                { value: "clinical", label: "Clinical" },
+                { value: "monitor", label: "Monitor bay" },
+              ]}
+            />
+            <SegmentedPreference
               label="Theme"
               hint="System follows your device setting."
               settingKey={SETTINGS_KEYS.theme}

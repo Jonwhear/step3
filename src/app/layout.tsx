@@ -30,6 +30,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       data-font-size={appearance.fontSize}
       data-density={appearance.density}
       data-accent={appearance.accent}
+      data-skin={appearance.skin}
     >
       <body className="min-h-dvh bg-canvas text-ink-900 antialiased">
         <div className="min-h-dvh">{children}</div>

@@ -64,7 +64,7 @@ Implemented:
 | Adjustable spaced-repetition intervals | ✅ |
 | 20 synthetic cases, 20 synthetic lectures, 101 concepts, 94 actions, 49 lab definitions, 24 learning points | ✅ |
 | Demo content delete / reset | ✅ |
-| Automated tests (303) | ✅ |
+| Automated tests (314) | ✅ |
 
 Deliberately **not** built (spec non-goals): authentication, multiplayer,
 cloud sync, leaderboards, streaks, billing, native apps, LLM grading,
@@ -563,6 +563,43 @@ Correct: `+1` level (max 5). Incorrect: `−1` level (floor 1 once introduced)
 **and back tomorrow regardless of level**. This is a transparent MVP model, not
 a claim about psychometrics — all values live in `config/scheduler.ts`.
 
+## 10a. Interface skins
+
+**Settings → Appearance → Interface** chooses the visual world:
+
+- **Clinical** — the original. Light institutional neutrals, a blue accent,
+  patients as cards on a floor grid. Follows the theme preference.
+- **Monitor bay** — the bedside instrument. Near-black ground, monospaced
+  data, patients as rows on a rail with the state carried on the left edge and
+  **vitals on the board rather than one tap away**. Dark whatever the theme
+  says, because an instrument panel that turns white in the morning is not an
+  instrument panel.
+
+A skin is a palette, not a rewrite. Every colour in the app already comes from
+a semantic token (`ink`, `clinical`, `good`, `warn`, `bad`, `surface`), so
+`:root[data-skin="monitor"]` redefining those tokens converts every screen
+without a component being touched. The stamp is applied server-side in
+`layout.tsx` alongside theme, density and accent, so the right palette is in
+the first paint.
+
+The one component that is genuinely different is the board itself:
+`MonitorRail` replaces `CensusBoard` under the monitor skin, because a rail is
+a different shape from a grid of cards rather than a recolour of one.
+Switching back is a tap, and nothing about the switch touches the database.
+
+### Vitals on the board
+
+The rail shows a vital only when it can say whether the value is a problem; a
+column of unflagged digits is decoration. `config/vitals.ts` holds adult
+reference ranges, in the same spirit as the laboratory range library, and
+flags the reading against them.
+
+Case content writes vitals the way a person says them — "138, irregularly
+irregular", "91% on room air, 95% on 2 L nasal cannula". `compactVitalValue`
+takes the leading reading for the board and leaves the qualifier to Current
+data on the Rounds tab. A value with no readable number is omitted rather than
+guessed at, and an unmodelled vital is never flagged.
+
 ## 11a. Hospital geography and census
 
 The hospital is a small, declarative 2D schematic — not a simulation.
@@ -1042,7 +1079,7 @@ Modelled and documented, with the hard part already done:
 npm test
 ```
 
-303 tests across 22 files. Every test runs against a real in-memory SQLite
+314 tests across 23 files. Every test runs against a real in-memory SQLite
 database with the real migrations and the real demo content — there are no
 mocks of the domain layer.
 
@@ -1062,7 +1099,7 @@ mocks of the domain layer.
   real database close/reopen; hospital-day counting; progress counts; demo
   deletion leaving the profile and rotations intact.
 
-**V2 suites (238 tests):**
+**V2 suites (249 tests):**
 
 - `tests/audioMachine.test.ts` — the regression tests for the autoplay bug. The
   machine emits no speak effect without an explicit action; Play from stopped
@@ -1122,6 +1159,11 @@ mocks of the domain layer.
   case with no note finishes its day on the answer alone, while a case with one
   stays open until the note is signed, and signing twice does not spend a second
   round.
+- `tests/vitals.test.ts` — the ranges match the labels case content actually
+  uses; a blood pressure is judged on its systolic; a saturation is read
+  through its percent sign and its prose; a value that is not a number is
+  never flagged on a guess; and the board shows the reading rather than the
+  sentence around it.
 - `tests/backup.test.ts` — a backup opens as a database on its own, carries no
   journal beside it, leaves the live database writable, never collides when two
   are taken in the same second, prunes past the retention limit, runs once a

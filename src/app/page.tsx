@@ -5,7 +5,9 @@ import { Card, SectionHeading } from "@/components/ui";
 import { AppHeader } from "@/components/layout/AppHeader";
 import { PageShell } from "@/components/layout/PageShell";
 import { CensusBoard } from "@/components/hospital/CensusBoard";
+import { MonitorRail } from "@/components/hospital/MonitorRail";
 import { buildProgressSummary } from "@/domain/progress";
+import { getPreferences } from "@/domain/settings";
 import { loadDailySession } from "@/server/session";
 import { db } from "@/server/db";
 import { formatCompactDate, formatLongDate } from "@/lib/date";
@@ -18,6 +20,8 @@ export default function HomePage() {
   if (!session.onboarded) redirect("/onboarding");
 
   const progress = buildProgressSummary(db(), session.today);
+  const { appearance } = getPreferences(db());
+  const skin = appearance.skin;
 
   const work = [
     {
@@ -126,16 +130,21 @@ export default function HomePage() {
               </Card>
             </>
           ) : (
-            <CensusBoard
-              beds={session.census}
-              offFloor={session.offFloor}
-              unitLabel={INPATIENT_UNIT}
-              action={
-                <Link href="/patients" className="text-xs font-medium text-clinical-600">
-                  History ›
-                </Link>
-              }
-            />
+            (() => {
+              const board = {
+                beds: session.census,
+                offFloor: session.offFloor,
+                unitLabel: INPATIENT_UNIT,
+                action: (
+                  <Link href="/patients" className="text-xs font-medium text-clinical-600">
+                    History ›
+                  </Link>
+                ),
+              };
+              // The skin chooses the board: the rail is a different shape, not
+              // a recolour of the same one.
+              return skin === "monitor" ? <MonitorRail {...board} /> : <CensusBoard {...board} />;
+            })()
           )}
         </section>
 

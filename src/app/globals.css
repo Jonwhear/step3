@@ -145,6 +145,76 @@
   --color-bad-700: #fda4af;
 }
 
+/*
+ * Monitor bay (spec V4).
+ *
+ * The bedside instrument rather than the admin screen: a near-black ground,
+ * teal for the interface and amber/red reserved for a value that needs you.
+ * It is dark whatever the theme preference says — an instrument panel that
+ * turns white in the morning is not an instrument panel — so this block sits
+ * after both theme blocks and wins on order.
+ *
+ * Every token the application already uses is redefined here, which is why a
+ * skin is a palette and not a rewrite: components written as
+ * `text-ink-700 bg-surface` follow without being touched.
+ */
+:root[data-skin="monitor"] {
+  color-scheme: dark;
+
+  /* Ink runs cool and slightly blue: readable on black without glowing. */
+  --color-ink-50: #0c1115;
+  --color-ink-100: #121a20;
+  --color-ink-200: #1b272f;
+  --color-ink-300: #2a3b45;
+  --color-ink-400: #4e6a75;
+  --color-ink-500: #6f909c;
+  --color-ink-600: #90aeb8;
+  --color-ink-700: #b4ccd4;
+  --color-ink-800: #d0e2e8;
+  --color-ink-900: #eaf3f6;
+
+  /* The accent is the instrument's own teal. */
+  --color-clinical-50: #0b1f23;
+  --color-clinical-100: #0f2b31;
+  --color-clinical-200: #16454c;
+  --color-clinical-500: #2fb3a6;
+  --color-clinical-600: #4fd3c4;
+  --color-clinical-700: #7fe6da;
+
+  --color-surface: #0b1014;
+  --color-surface-muted: #10181d;
+  --color-canvas: #070a0d;
+
+  /* Status earns the only warm colour on the screen. */
+  --color-good-50: #0a2018;
+  --color-good-200: #14402f;
+  --color-good-700: #56d6a0;
+
+  --color-warn-50: #241803;
+  --color-warn-200: #4a330a;
+  --color-warn-700: #e8a33d;
+
+  --color-bad-50: #2a0d08;
+  --color-bad-200: #551c12;
+  --color-bad-700: #ef7a5a;
+
+  /* Data is monospaced, and from the system so it works with no network. */
+  --font-sans: ui-monospace, "SF Mono", "Cascadia Mono", "Segoe UI Mono",
+    "Roboto Mono", Menlo, Consolas, monospace;
+}
+
+/* Instruments do not have rounded corners. */
+:root[data-skin="monitor"] .rounded-xl,
+:root[data-skin="monitor"] .rounded-lg,
+:root[data-skin="monitor"] .rounded-md {
+  border-radius: 2px;
+}
+
+/* Nor drop shadows. */
+:root[data-skin="monitor"] .shadow-\[0_1px_2px_rgba\(20\,27\,38\,0\.04\)\] {
+  box-shadow: none;
+}
+
 /* Font size preference (spec §50). */
 :root[data-font-size="compact"] {
   --app-font-scale: 0.9375;

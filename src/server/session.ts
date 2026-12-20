@@ -11,7 +11,14 @@ import "server-only";
 import { and, eq } from "drizzle-orm";
 import * as schema from "@/db/schema";
 import type { Db } from "@/db/client";
-import { getCaseById, listCases } from "@/domain/cases";
+import { getCaseById, getCaseFindings, listCases } from "@/domain/cases";
+import {
+  compactVitalValue,
+  deriveVitalFlag,
+  findVitalRange,
+  VITAL_PRIORITY,
+  type VitalFlag,
+} from "@/config/vitals";
 import type { PatientState } from "@/domain/constants";
 import { getLecture, type LectureView } from "@/domain/lectures";
 import {
@@ -60,6 +67,14 @@ export interface PanelPatient {
   minimumRounds: number;
   /** CLINIC | ED | INPATIENT | ICU, from the case. Drives how it is presented. */
   careSetting: string;
+  /** The few vitals the monitor rail shows, already flagged. */
+  vitals: PanelVital[];
+}
+
+export interface PanelVital {
+  short: string;
+  value: string;
+  flag: VitalFlag;
 }
 
 export interface DailySession {
@@ -137,6 +152,30 @@ function describeEmptyService(
   };
 }
 
+/**
+ * The handful of vitals worth putting on a board, in a fixed order so the
+ * columns line up down the list rather than moving per patient.
+ */
+function panelVitals(database: Db, caseId: string): PanelVital[] {
+  const findings = getCaseFindings(database, caseId).filter((f) => f.category === "VITAL");
+
+  return VITAL_PRIORITY.flatMap((wanted) => {
+    const finding = findings.find((f) => f.label.trim().toLowerCase().startsWith(wanted));
+    if (!finding) return [];
+    const compact = compactVitalValue(finding.value);
+    if (!compact) return [];
+    const range = findVitalRange(finding.label);
+    return [
+      {
+        short: range?.short ?? finding.label,
+        value: compact,
+        // Flagged from the full stored value, shown as the reading alone.
+        flag: deriveVitalFlag(finding.value, range),
+      },
+    ];
+  });
+}
+
 function toPanelPatient(
   database: Db,
   row: t.PatientInstanceRow,
@@ -165,6 +204,7 @@ function toPanelPatient(
     topic: template?.topic ?? "",
     minimumRounds: template?.minimumRoundsBeforeDischarge ?? 2,
     careSetting: template?.careSetting ?? "INPATIENT",
+    vitals: panelVitals(database, row.caseId),
   };
 }
 
