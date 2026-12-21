@@ -11,6 +11,7 @@
 
 import { Card, SectionHeading } from "@/components/ui";
 import { ImagingList } from "@/components/emr/ImagingReport";
+import { resolveFindingAsset } from "@/lib/assets";
 import type {
   EncounterFinding,
   EncounterLabPanel,
@@ -36,6 +37,26 @@ const CATEGORY_LABEL: Record<string, string> = {
   ECG: "ECG",
   OTHER: "Other",
 };
+
+/**
+ * The finding's own image — an ECG strip, a photograph.
+ *
+ * Reading the strip is the skill; a sentence describing it is a different and
+ * easier question. Nothing renders when no image is attached, which is every
+ * finding authored before the field existed.
+ */
+function FindingImage({ path, label }: { path: string | null; label: string }) {
+  const src = resolveFindingAsset(path);
+  if (!src) return null;
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={src}
+      alt={label}
+      className="mt-1.5 max-h-80 w-full rounded-md border border-ink-200 bg-black object-contain"
+    />
+  );
+}
 
 /** The recorded earlier values, named by the day they belong to. */
 function PriorValues({ prior, label }: { prior: ObservationPoint[]; label: string }) {
@@ -182,6 +203,7 @@ export function CurrentData({
                   {finding.label}
                 </p>
                 <p className="text-sm leading-snug text-ink-900">{finding.value}</p>
+                <FindingImage path={finding.imageAssetPath} label={finding.label} />
               </div>
             ))}
           </Card>

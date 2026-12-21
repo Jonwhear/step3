@@ -156,8 +156,10 @@ function describeEmptyService(
  * The handful of vitals worth putting on a board, in a fixed order so the
  * columns line up down the list rather than moving per patient.
  */
-function panelVitals(database: Db, caseId: string): PanelVital[] {
-  const findings = getCaseFindings(database, caseId).filter((f) => f.category === "VITAL");
+function panelVitals(database: Db, caseId: string, onDay: number): PanelVital[] {
+  const findings = getCaseFindings(database, caseId, { onDay }).filter(
+    (f) => f.category === "VITAL",
+  );
 
   return VITAL_PRIORITY.flatMap((wanted) => {
     const finding = findings.find((f) => f.label.trim().toLowerCase().startsWith(wanted));
@@ -204,7 +206,7 @@ function toPanelPatient(
     topic: template?.topic ?? "",
     minimumRounds: template?.minimumRoundsBeforeDischarge ?? 2,
     careSetting: template?.careSetting ?? "INPATIENT",
-    vitals: panelVitals(database, row.caseId),
+    vitals: panelVitals(database, row.caseId, hospitalDayOn(row, today)),
   };
 }
 

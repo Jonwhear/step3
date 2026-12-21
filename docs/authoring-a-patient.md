@@ -132,6 +132,14 @@ otherwise it stays hidden until the action in `triggerActionCode` is taken.
   "initiallyVisible": true, "clinicalRole": "KEY_POSITIVE" }
 ```
 
+`imageAssetPath` attaches a picture of the finding itself — an ECG strip, a
+photograph. See §8.
+
+```json
+{ "category": "ECG", "label": "12-lead ECG", "value": "Sinus tachycardia at 112",
+  "imageAssetPath": "ecg/sinus-tach-112.png", "initiallyVisible": true }
+```
+
 ### labs
 
 Structured results. `labCode` must match a `labDefinitions` entry. Omit `flag`
@@ -150,6 +158,32 @@ and the seeder derives it from the reference range — prefer that.
   "impression": "No haemorrhage. Early loss of grey-white differentiation…",
   "findingsText": "", "clinicalRole": "KEY_POSITIVE" }
 ```
+
+`imageAssetPath` and `thumbnailAssetPath` attach the film. See §8.
+
+### onDay — a patient who changes overnight
+
+Findings, labs and imaging each take an optional `onDay` (default 1): the
+hospital day from which that value applies. **Write the same thing twice with
+a later day and the later one supersedes it** — matched on `category` + `label`
+for a finding, on `labCode` for a lab, on `studyName` for a study.
+
+```json
+"labs": [
+  { "labCode": "CR", "value": "0.8", "collectedLabel": "Admission" },
+  { "labCode": "CR", "value": "1.9", "collectedLabel": "Hospital day 3",
+    "onDay": 3 }
+]
+```
+
+The chart shows 0.8 until day 3 and 1.9 from then on, and the trend disclosure
+under the value shows the learner what they were shown earlier. Nothing is
+interpolated: a day with no new value keeps the last one written.
+
+This is the difference between a patient worth staying with and a snapshot you
+work once. The patients worth writing are the ones where something *happens*:
+a creatinine that climbs, a fever that breaks, a repeat film that changes the
+plan. Pair a changed value with a `prompts[].onDay` question about it.
 
 ### actionRules
 
@@ -218,6 +252,8 @@ management unchosen.
   "correctFeedback": "Permissive hypertension maintains penumbral flow.",
   "incorrectFeedback": "Lowering pressure acutely extends the infarct.",
   "conceptCode": "NEURO.STROKE.01",
+  "onDay": 2,
+  "difficulty": 4,
   "whyCorrect": "",
   "whyOthersWrong": "",
   "caseEvidence": "",
@@ -254,6 +290,23 @@ The app shuffles the options, seeded per patient, so do not bother arranging
 them and do not worry that the answer is always first — it will not be. The
 consequence: **no option may depend on its position.** No "all of the above",
 no "both A and B", no "none of these".
+
+#### `onDay` and `difficulty`
+
+Both optional, both new.
+
+`onDay` is the hospital day a question **becomes** askable — not the only day
+it can be asked, so a learner who skips a day does not lose it. Use it for a
+question that only makes sense once something has happened: the culture is
+back, the creatinine has climbed, the repeat film is in. On the day it
+unlocks it jumps the queue, because it was written for the state the patient
+is in right now. Pair it with an `onDay` on the data it is about.
+
+`difficulty` is 1 (recall) to 5 (hard discrimination). A patient's questions
+are asked easiest-first, so the day-1 question is the orientation one and the
+discrimination comes later in the stay. Omit it and the question is treated as
+a 3 but reported as untagged on the coverage page, so the library's mix stays
+honest.
 
 #### How many `ROUNDS` prompts to write
 
@@ -365,7 +418,35 @@ harmless; dangling references are not.
 
 ---
 
-## 8. Three things not to do
+## 8. Images
+
+Reading the strip is the skill; a sentence describing it is a different and
+easier question. Two fields attach one:
+
+| Field | Served from | Example value |
+|---|---|---|
+| `findings[].imageAssetPath` | `public/findings/` | `"ecg/nstemi-lateral.png"` |
+| `imaging[].imageAssetPath` | `public/imaging/` | `"cxr/rll-consolidation.png"` |
+| `imaging[].thumbnailAssetPath` | `public/imaging/` | `"cxr/rll-thumb.png"` |
+
+A path is relative to its folder; an absolute path or a full URL passes
+through unchanged. **Ship the images separately from the JSON** — drop them
+into the folders above. The pack imports fine before they arrive: a missing
+file renders nothing rather than a broken frame, so the authored text still
+stands on its own.
+
+Write the text so it does. An image is an addition to a finding, never a
+replacement for its value — a learner with images off, or a file that never
+arrived, must still be able to answer the question.
+
+**Only your own images, or ones you hold a licence for.** Not figures,
+radiographs or tracings from a question bank, textbook or journal. The media
+folders are gitignored for that reason: those files stay on the machine and
+are never committed.
+
+---
+
+## 9. Three things not to do
 
 **Don't invent clinical data.** Every value a patient shows must be in the case
 file. The engine has no fallback that makes something up — that is the whole
@@ -393,7 +474,7 @@ reader, or hedging. Concretely:
 
 ---
 
-## 9. Loading it
+## 10. Loading it
 
 1. Save the pack as `.json`.
 2. Open `/settings/content/packs` and **drag the file onto the drop zone** (or
@@ -408,26 +489,41 @@ scheduled until the errors are cleared; the case detail page lists them.
 
 ---
 
-## 10. What changed, for authors who have written packs already
+## 11. What changed, for authors who have written packs already
 
 Nothing here breaks an existing pack. Every change is additive, and packs
 written before these notes import and run exactly as they did.
 
-- **`choices[].why` is new** (§3, prompts). One line per option, shown in the
-  marked-up option list after answering. Without it the app falls back to the
-  `whyOthersWrong` paragraph, as before. This is the highest-value thing to
-  add to new content.
-- **Choice order is now shuffled by the app**, seeded per patient. Stop
-  arranging options, and never write one that depends on its position.
+**From the first revision**
+
+- **`choices[].why`** (§3). One line per option, shown in the marked-up option
+  list after answering. Without it the app falls back to the `whyOthersWrong`
+  paragraph, as before. Still the highest-value thing to add.
+- **Choice order is shuffled by the app**, seeded per patient. Stop arranging
+  options, and never write one that depends on its position.
 - **A rounds question is asked once and never repeated.** Write one per
-  hospital day you want to be busy; two or three strong ones beat five.
-  Running out is fine — see below.
-- **Quiet days are a feature.** When a patient has no question left and every
-  problem has a management decision recorded, the app fills the day with a
-  spaced-repetition question drawn from an earlier patient whose concept has
-  come round again. That only works for prompts that carry a `conceptCode`,
-  so tag every prompt.
-- **`teachingPoint` appears only after a full day's work** on the patient, and
-  is no longer read out at handoff. Write it as what to carry away, not as a
-  hint, and never let it give the case away (§6).
-- **§4 is the difficulty bar.** It is the part worth reading twice.
+  hospital day you want busy; two or three strong ones beat five.
+- **Quiet days are a feature.** With no question left and every problem
+  decided, the app fills the day with a spaced-repetition question from an
+  earlier patient whose concept has come round again. That needs a
+  `conceptCode` on the prompt, so tag every prompt.
+- **`teachingPoint` appears only after a full day's work**, and never at
+  handoff. Write it as what to carry away (§6).
+- **§4 is the difficulty bar.** The part worth reading twice.
+
+**New in this revision**
+
+- **`onDay` on findings, labs and imaging** (§3). Write a value again with a
+  later day and it supersedes the earlier one, so a creatinine can climb. The
+  default is 1, which is what all existing content is.
+- **`onDay` on a prompt** (§3). The day a question becomes askable, for one
+  that only makes sense after something has happened. It jumps the queue on
+  the day it unlocks.
+- **`difficulty` on a prompt** (§3). 1–5; questions are asked easiest-first.
+  Untagged is reported as untagged rather than silently counted as a 3.
+- **Images** (§8). `findings[].imageAssetPath` for ECG strips and
+  photographs, `imaging[].imageAssetPath` for films. The files ship separately
+  and a missing one renders nothing.
+- **Exported packs are now complete.** Exporting from the app carries the
+  problem lists, action definitions and lab definitions the cases reference,
+  so an exported pack re-imports into a fresh install. It did not before.

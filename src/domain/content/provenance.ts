@@ -641,3 +641,34 @@ export function listRecentSources(db: Db, limit = 20): t.ContentSourceRow[] {
     .limit(limit)
     .all();
 }
+
+/* ------------------------------ question mix ------------------------------ */
+
+export interface DifficultyMix {
+  /** Count at each level, index 0 = level 1. */
+  levels: number[];
+  untagged: number;
+  total: number;
+}
+
+/**
+ * How hard the library's questions are, as authored.
+ *
+ * Worth looking at because a bank that is all level 2 is a bank you will
+ * outgrow in a week. Untagged is reported separately: an author who did not
+ * say is not the same as an author who said "middling".
+ */
+export function buildDifficultyMix(db: Db): DifficultyMix {
+  const rows = db.select({ difficulty: t.casePrompt.difficulty }).from(t.casePrompt).all();
+  const levels = [0, 0, 0, 0, 0];
+  let untagged = 0;
+  for (const row of rows) {
+    const level = row.difficulty;
+    if (level === null || level < 1 || level > 5) {
+      untagged += 1;
+      continue;
+    }
+    levels[level - 1] = (levels[level - 1] ?? 0) + 1;
+  }
+  return { levels, untagged, total: rows.length };
+}

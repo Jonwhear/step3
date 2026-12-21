@@ -61,6 +61,15 @@ export const caseFindingSchema = z.object({
   triggerActionCode: z.string().optional(),
   initiallyVisible: z.boolean().default(false),
   clinicalRole: CLINICAL_ROLE_ENUM.default("CONTEXT"),
+  /**
+   * The hospital day this value starts applying from. Write the same label
+   * again with a later day and it supersedes the earlier one, which is how a
+   * creatinine rises overnight. Defaults to day 1, so content written before
+   * this existed behaves exactly as it did.
+   */
+  onDay: z.number().int().min(1).max(30).default(1),
+  /** An image of the finding itself — an ECG strip, a photograph. */
+  imageAssetPath: z.string().optional(),
 });
 export type CaseFindingInput = z.input<typeof caseFindingSchema>;
 
@@ -93,6 +102,8 @@ export const caseLabResultSchema = z.object({
   triggerActionCode: z.string().optional(),
   collectedLabel: z.string().default(""),
   clinicalRole: CLINICAL_ROLE_ENUM.default("CONTEXT"),
+  /** Supersedes an earlier result for the same lab. See `findings[].onDay`. */
+  onDay: z.number().int().min(1).max(30).default(1),
 });
 export type CaseLabResultInput = z.input<typeof caseLabResultSchema>;
 
@@ -107,6 +118,8 @@ export const caseImagingResultSchema = z.object({
   imageAssetPath: z.string().optional(),
   thumbnailAssetPath: z.string().optional(),
   clinicalRole: CLINICAL_ROLE_ENUM.default("CONTEXT"),
+  /** Supersedes an earlier study of the same name. See `findings[].onDay`. */
+  onDay: z.number().int().min(1).max(30).default(1),
 });
 export type CaseImagingResultInput = z.input<typeof caseImagingResultSchema>;
 
@@ -213,6 +226,17 @@ export const casePromptSchema = z.object({
   correctFeedback: z.string().default(""),
   incorrectFeedback: z.string().default(""),
   conceptCode: z.string().optional(),
+  /**
+   * Pins this question to one hospital day, for one that only makes sense
+   * once something has happened. Omit for a question that works on any day,
+   * which is every question written before this existed.
+   */
+  onDay: z.number().int().min(1).max(30).optional(),
+  /**
+   * 1 (recall) to 5 (hard discrimination). Omit if you would rather not say;
+   * an untagged question is treated as a 3 but reported as untagged.
+   */
+  difficulty: z.number().int().min(1).max(5).optional(),
   /* Layered explanation (spec §24); each is optional. */
   whyCorrect: z.string().default(""),
   whyOthersWrong: z.string().default(""),

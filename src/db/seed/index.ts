@@ -262,6 +262,8 @@ export function seedDemoContent(db: Db): SeedResult {
             referenceRange: f.referenceRange ?? null,
             triggerActionCode: f.triggerActionCode ?? null,
             initiallyVisible: f.initiallyVisible,
+            onDay: f.onDay,
+            imageAssetPath: f.imageAssetPath ?? null,
             displayOrder: index,
             clinicalRole: f.clinicalRole,
           })
@@ -290,6 +292,7 @@ export function seedDemoContent(db: Db): SeedResult {
             triggerActionCode: lab.triggerActionCode ?? null,
             collectedLabel: lab.collectedLabel,
             clinicalRole: lab.clinicalRole,
+            onDay: lab.onDay,
             displayOrder: index,
           })
           .run();
@@ -311,6 +314,7 @@ export function seedDemoContent(db: Db): SeedResult {
             imageAssetPath: study.imageAssetPath ?? null,
             thumbnailAssetPath: study.thumbnailAssetPath ?? null,
             clinicalRole: study.clinicalRole,
+            onDay: study.onDay,
             displayOrder: index,
           })
           .run();
@@ -394,6 +398,8 @@ export function seedDemoContent(db: Db): SeedResult {
             correctFeedback: p.correctFeedback,
             incorrectFeedback: p.incorrectFeedback,
             conceptId: p.conceptCode ? id("concept", p.conceptCode) : null,
+            onDay: p.onDay ?? null,
+            difficulty: p.difficulty ?? null,
             whyCorrect: p.whyCorrect,
             whyOthersWrong: p.whyOthersWrong,
             caseEvidence: p.caseEvidence,

@@ -60,7 +60,7 @@ export default function AdmissionsPage() {
   // set — enough to feel open without offering hundreds of dead ends.
   const ruleCodes = new Set(getCaseActionRules(database, template.id).map((r) => r.actionCode));
   const findingTriggers = new Set(
-    getCaseFindings(database, template.id)
+    getCaseFindings(database, template.id, { onDay: 1 })
       .map((f) => f.triggerActionCode)
       .filter((code): code is string => Boolean(code)),
   );
@@ -85,7 +85,7 @@ export default function AdmissionsPage() {
     };
   });
 
-  const vitals = getCaseFindings(database, template.id)
+  const vitals = getCaseFindings(database, template.id, { onDay: 1 })
     .filter((f) => f.category === "VITAL" && f.initiallyVisible)
     .map((f) => ({ label: f.label, value: f.units ? `${f.value} ${f.units}` : f.value }));
 

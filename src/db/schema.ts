@@ -191,6 +191,14 @@ export const caseFinding = sqliteTable(
     initiallyVisible: integer("initially_visible", { mode: "boolean" })
       .notNull()
       .default(false),
+    /**
+     * The hospital day this value starts applying from. A later row with the
+     * same label supersedes an earlier one, which is how a creatinine rises
+     * overnight. Everything written before this existed is day 1.
+     */
+    onDay: integer("on_day").notNull().default(1),
+    /** An image for the finding itself — an ECG strip, a photograph. */
+    imageAssetPath: text("image_asset_path"),
     displayOrder: integer("display_order").notNull().default(0),
     /**
      * KEY_POSITIVE | KEY_NEGATIVE | CONTEXT | DISTRACTOR (spec §12).
@@ -246,6 +254,8 @@ export const caseLabResult = sqliteTable(
     /** Narrative collection time, e.g. "Hospital day 1, 06:20". */
     collectedLabel: text("collected_label").notNull().default(""),
     clinicalRole: text("clinical_role").notNull().default("CONTEXT"),
+    /** Supersedes an earlier result for the same lab. See `case_finding`. */
+    onDay: integer("on_day").notNull().default(1),
     displayOrder: integer("display_order").notNull().default(0),
   },
   (t) => [index("case_lab_result_case_idx").on(t.caseId, t.displayOrder)],
@@ -267,6 +277,8 @@ export const caseImagingResult = sqliteTable(
     imageAssetPath: text("image_asset_path"),
     thumbnailAssetPath: text("thumbnail_asset_path"),
     clinicalRole: text("clinical_role").notNull().default("CONTEXT"),
+    /** Supersedes an earlier study of the same name. See `case_finding`. */
+    onDay: integer("on_day").notNull().default(1),
     displayOrder: integer("display_order").notNull().default(0),
   },
   (t) => [index("case_imaging_result_case_idx").on(t.caseId, t.displayOrder)],
@@ -423,6 +435,18 @@ export const casePrompt = sqliteTable(
     correctFeedback: text("correct_feedback").notNull().default(""),
     incorrectFeedback: text("incorrect_feedback").notNull().default(""),
     conceptId: text("concept_id"),
+    /**
+     * Pins the question to one hospital day — for one that only makes sense
+     * after the culture is back. Null means any day, which is every question
+     * written before this existed.
+     */
+    onDay: integer("on_day"),
+    /**
+     * 1-5, or null when the author did not say. Ramps a patient's questions
+     * and reports the library's mix; null is treated as the middle, but it is
+     * stored as null so "not stated" stays distinguishable from "a 3".
+     */
+    difficulty: integer("difficulty"),
     /* Richer feedback (spec §24). All optional; blanks are simply not shown. */
     whyCorrect: text("why_correct").notNull().default(""),
     whyOthersWrong: text("why_others_wrong").notNull().default(""),

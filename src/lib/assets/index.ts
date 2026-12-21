@@ -9,6 +9,8 @@
 export const ASSET_ROOTS = {
   patients: "/patients",
   imaging: "/imaging",
+  /** Images of a finding rather than a study: ECG strips, photographs. */
+  findings: "/findings",
   lectures: "/lectures",
 } as const;
 
@@ -47,6 +49,10 @@ export function initialsFromName(name: string): string {
 
 export function resolveImagingAsset(path: string | null | undefined): string | null {
   return path ? assetUrl(ASSET_ROOTS.imaging, path) : null;
+}
+
+export function resolveFindingAsset(path: string | null | undefined): string | null {
+  return path ? assetUrl(ASSET_ROOTS.findings, path) : null;
 }
 
 export function resolveLectureAsset(path: string | null | undefined): string | null {

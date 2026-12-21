@@ -14,7 +14,7 @@
  */
 
 import { z } from "zod";
-import { eq, inArray } from "drizzle-orm";
+import { asc, eq, inArray } from "drizzle-orm";
 import {
   caseTemplateSchema,
   conceptSchema,
@@ -275,18 +275,10 @@ export function exportPack(db: Db, options: ExportOptions): ContentPackFile {
     .where(eq(t.caseTemplate.packId, options.packId))
     .all();
 
-  const conceptIds = new Set<string>();
-  for (const row of cases) {
-    for (const link of db
-      .select()
-      .from(t.caseConcept)
-      .where(eq(t.caseConcept.caseId, row.id))
-      .all()) {
-      conceptIds.add(link.conceptId);
-    }
-  }
+  const caseIds = cases.map((c) => c.id);
+  const referenced = collectReferences(db, caseIds);
 
-  const concepts = [...conceptIds]
+  const concepts = [...referenced.conceptIds]
     .map((id) => db.select().from(t.concept).where(eq(t.concept.id, id)).get())
     .filter((c): c is t.ConceptRow => Boolean(c))
     .map((c) => ({
@@ -297,6 +289,44 @@ export function exportPack(db: Db, options: ExportOptions): ContentPackFile {
       description: c.description,
       importance: c.importance,
     }));
+
+  // A pack must carry everything its cases name, or re-importing it into a
+  // fresh install fails on the first unresolved code. Exporting the cases
+  // alone produced a file that only worked on the machine it came from.
+  const actions = (
+    referenced.actionCodes.size > 0
+      ? db
+          .select()
+          .from(t.actionDefinition)
+          .where(inArray(t.actionDefinition.actionCode, [...referenced.actionCodes]))
+          .all()
+      : []
+  ).map((a) => ({
+    actionCode: a.actionCode,
+    category: a.category as never,
+    displayName: a.displayName,
+    synonyms: parseJsonArray(a.synonymsJson),
+  }));
+
+  const labDefinitions = (
+    referenced.labDefinitionIds.size > 0
+      ? db
+          .select()
+          .from(t.labDefinition)
+          .where(inArray(t.labDefinition.id, [...referenced.labDefinitionIds]))
+          .all()
+      : []
+  ).map((l) => ({
+    code: l.code,
+    displayName: l.displayName,
+    units: l.units,
+    referenceLow: l.referenceLow ?? undefined,
+    referenceHigh: l.referenceHigh ?? undefined,
+    referenceText: l.referenceText ?? undefined,
+    sexSpecificRange: parseSexRange(l.sexSpecificRangeJson),
+    category: l.category as never,
+    displayOrder: l.displayOrder,
+  }));
 
   return {
     manifest: {
@@ -311,14 +341,131 @@ export function exportPack(db: Db, options: ExportOptions): ContentPackFile {
     },
     content: {
       concepts,
-      actions: [],
-      labDefinitions: [],
+      actions,
+      labDefinitions,
       cases: cases.map((c) => exportCase(db, c)),
       lectures: [],
       sources: [],
       learningPoints: [],
     },
   };
+}
+
+/** Every concept, action and lab these cases name, by id or code. */
+function collectReferences(
+  db: Db,
+  caseIds: string[],
+): { conceptIds: Set<string>; actionCodes: Set<string>; labDefinitionIds: Set<string> } {
+  const conceptIds = new Set<string>();
+  const actionCodes = new Set<string>();
+  const labDefinitionIds = new Set<string>();
+  if (caseIds.length === 0) return { conceptIds, actionCodes, labDefinitionIds };
+
+  const add = (set: Set<string>, value: string | null | undefined) => {
+    if (value) set.add(value);
+  };
+
+  for (const link of db
+    .select()
+    .from(t.caseConcept)
+    .where(inArray(t.caseConcept.caseId, caseIds))
+    .all()) {
+    add(conceptIds, link.conceptId);
+  }
+
+  for (const rule of db
+    .select()
+    .from(t.caseActionRule)
+    .where(inArray(t.caseActionRule.caseId, caseIds))
+    .all()) {
+    add(conceptIds, rule.conceptId);
+    add(actionCodes, rule.actionCode);
+  }
+
+  for (const prompt of db
+    .select()
+    .from(t.casePrompt)
+    .where(inArray(t.casePrompt.caseId, caseIds))
+    .all()) {
+    add(conceptIds, prompt.conceptId);
+    // An ACTION prompt's options are action codes like any other.
+    try {
+      const config = JSON.parse(prompt.answerConfigJson) as { kind?: string; options?: unknown };
+      if (config.kind === "ACTION" && Array.isArray(config.options)) {
+        for (const option of config.options) {
+          if (typeof option === "string") add(actionCodes, option);
+        }
+      }
+    } catch {
+      // A config we cannot parse cannot be mined for codes; the case itself
+      // is exported as stored either way.
+    }
+  }
+
+  const problems = db
+    .select()
+    .from(t.caseProblem)
+    .where(inArray(t.caseProblem.caseId, caseIds))
+    .all();
+  for (const problem of problems) add(conceptIds, problem.conceptId);
+
+  if (problems.length > 0) {
+    for (const option of db
+      .select()
+      .from(t.caseProblemOption)
+      .where(inArray(t.caseProblemOption.problemId, problems.map((p) => p.id)))
+      .all()) {
+      add(conceptIds, option.conceptId);
+      add(actionCodes, option.actionCode);
+    }
+  }
+
+  for (const finding of db
+    .select()
+    .from(t.caseFinding)
+    .where(inArray(t.caseFinding.caseId, caseIds))
+    .all()) {
+    add(actionCodes, finding.triggerActionCode);
+  }
+
+  for (const lab of db
+    .select()
+    .from(t.caseLabResult)
+    .where(inArray(t.caseLabResult.caseId, caseIds))
+    .all()) {
+    add(actionCodes, lab.triggerActionCode);
+    add(labDefinitionIds, lab.labDefinitionId);
+  }
+
+  for (const study of db
+    .select()
+    .from(t.caseImagingResult)
+    .where(inArray(t.caseImagingResult.caseId, caseIds))
+    .all()) {
+    add(actionCodes, study.triggerActionCode);
+  }
+
+  return { conceptIds, actionCodes, labDefinitionIds };
+}
+
+function parseJsonArray(json: string): string[] {
+  try {
+    const parsed = JSON.parse(json) as unknown;
+    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function parseSexRange(
+  json: string | null,
+): { male: { low: number; high: number }; female: { low: number; high: number } } | undefined {
+  if (!json) return undefined;
+  try {
+    return JSON.parse(json) as { male: { low: number; high: number }; female: { low: number; high: number } };
+  } catch {
+    return undefined;
+  }
 }
 
 function exportCase(db: Db, row: t.CaseTemplateRow) {
@@ -359,6 +506,24 @@ function exportCase(db: Db, row: t.CaseTemplateRow) {
     .from(t.caseImagingResult)
     .where(eq(t.caseImagingResult.caseId, row.id))
     .all();
+  const problems = db
+    .select()
+    .from(t.caseProblem)
+    .where(eq(t.caseProblem.caseId, row.id))
+    .orderBy(asc(t.caseProblem.displayOrder))
+    .all();
+  const optionsByProblem = new Map<string, t.CaseProblemOptionRow[]>();
+  for (const problem of problems) {
+    optionsByProblem.set(
+      problem.id,
+      db
+        .select()
+        .from(t.caseProblemOption)
+        .where(eq(t.caseProblemOption.problemId, problem.id))
+        .orderBy(asc(t.caseProblemOption.displayOrder))
+        .all(),
+    );
+  }
 
   return {
     code: row.code,
@@ -392,6 +557,8 @@ function exportCase(db: Db, row: t.CaseTemplateRow) {
       triggerActionCode: f.triggerActionCode ?? undefined,
       initiallyVisible: f.initiallyVisible,
       clinicalRole: f.clinicalRole as never,
+      onDay: f.onDay,
+      imageAssetPath: f.imageAssetPath ?? undefined,
     })),
     actionRules: rules.map((r) => ({
       actionCode: r.actionCode,
@@ -408,6 +575,8 @@ function exportCase(db: Db, row: t.CaseTemplateRow) {
       correctFeedback: p.correctFeedback,
       incorrectFeedback: p.incorrectFeedback,
       conceptCode: p.conceptId ? conceptCodeById.get(p.conceptId) : undefined,
+      onDay: p.onDay ?? undefined,
+      difficulty: p.difficulty ?? undefined,
       whyCorrect: p.whyCorrect,
       whyOthersWrong: p.whyOthersWrong,
       caseEvidence: p.caseEvidence,
@@ -420,6 +589,7 @@ function exportCase(db: Db, row: t.CaseTemplateRow) {
       triggerActionCode: l.triggerActionCode ?? undefined,
       collectedLabel: l.collectedLabel,
       clinicalRole: l.clinicalRole as never,
+      onDay: l.onDay,
     })),
     imaging: imaging.map((i) => ({
       studyName: i.studyName,
@@ -431,8 +601,26 @@ function exportCase(db: Db, row: t.CaseTemplateRow) {
       imageAssetPath: i.imageAssetPath ?? undefined,
       thumbnailAssetPath: i.thumbnailAssetPath ?? undefined,
       clinicalRole: i.clinicalRole as never,
+      onDay: i.onDay,
     })),
-    problems: [],
+    // Exported in full: an export that dropped the problem list produced a
+    // pack that imported as a different case from the one it came from.
+    problems: problems.map((problem) => ({
+      label: problem.label,
+      assessmentText: problem.assessmentText,
+      isPrimary: problem.isPrimary,
+      isExpected: problem.isExpected,
+      conceptCode: problem.conceptId ? conceptCodeById.get(problem.conceptId) : undefined,
+      options: optionsByProblem
+        .get(problem.id)
+        ?.map((option) => ({
+          label: option.label,
+          classification: option.classification as never,
+          actionCode: option.actionCode ?? undefined,
+          feedbackText: option.feedbackText,
+          conceptCode: option.conceptId ? conceptCodeById.get(option.conceptId) : undefined,
+        })) ?? [],
+    })),
   };
 }
 
@@ -742,6 +930,8 @@ export function importPack(db: Db, raw: unknown): ImportResult {
               referenceRange: finding.referenceRange ?? null,
               triggerActionCode: finding.triggerActionCode ?? null,
               initiallyVisible: finding.initiallyVisible,
+              onDay: finding.onDay,
+              imageAssetPath: finding.imageAssetPath ?? null,
               displayOrder: index,
               clinicalRole: finding.clinicalRole,
             })
@@ -762,6 +952,7 @@ export function importPack(db: Db, raw: unknown): ImportResult {
               triggerActionCode: lab.triggerActionCode ?? null,
               collectedLabel: lab.collectedLabel,
               clinicalRole: lab.clinicalRole,
+              onDay: lab.onDay,
               displayOrder: index,
             })
             .run();
@@ -782,6 +973,7 @@ export function importPack(db: Db, raw: unknown): ImportResult {
               imageAssetPath: study.imageAssetPath ?? null,
               thumbnailAssetPath: study.thumbnailAssetPath ?? null,
               clinicalRole: study.clinicalRole,
+              onDay: study.onDay,
               displayOrder: index,
             })
             .run();
@@ -852,6 +1044,8 @@ export function importPack(db: Db, raw: unknown): ImportResult {
               correctFeedback: prompt.correctFeedback,
               incorrectFeedback: prompt.incorrectFeedback,
               conceptId: prompt.conceptCode ? `concept:${prompt.conceptCode}` : null,
+              onDay: prompt.onDay ?? null,
+              difficulty: prompt.difficulty ?? null,
               whyCorrect: prompt.whyCorrect,
               whyOthersWrong: prompt.whyOthersWrong,
               caseEvidence: prompt.caseEvidence,

@@ -63,13 +63,50 @@ export function getCaseConceptIds(db: Db, caseId: string): string[] {
     .map((r) => r.conceptId);
 }
 
-export function getCaseFindings(db: Db, caseId: string): t.CaseFindingRow[] {
-  return db
+/**
+ * Keeps, per key, the newest row that has come into effect by `day`.
+ *
+ * This is how a value changes overnight: the author writes the same label
+ * again with a later `onDay`, and from that day the later row is the one the
+ * chart shows. Content written before days existed is all day 1, so passing a
+ * day leaves it exactly as it was.
+ *
+ * Authored order is preserved — superseding changes which row is shown, never
+ * where it sits on the screen.
+ */
+export function supersedeByDay<T extends { onDay: number }>(
+  rows: readonly T[],
+  keyOf: (row: T) => string,
+  day: number | undefined,
+): T[] {
+  if (day === undefined) return [...rows];
+
+  const current = new Map<string, T>();
+  for (const row of rows) {
+    if (row.onDay > day) continue;
+    const key = keyOf(row);
+    const held = current.get(key);
+    if (!held || row.onDay >= held.onDay) current.set(key, row);
+  }
+  return rows.filter((row) => current.get(keyOf(row)) === row);
+}
+
+/**
+ * A case's findings. Pass `onDay` for what the chart shows on that hospital
+ * day; omit it for the whole authored set, which is what an editor wants.
+ */
+export function getCaseFindings(
+  db: Db,
+  caseId: string,
+  options: { onDay?: number } = {},
+): t.CaseFindingRow[] {
+  const rows = db
     .select()
     .from(t.caseFinding)
     .where(eq(t.caseFinding.caseId, caseId))
     .orderBy(asc(t.caseFinding.displayOrder))
     .all();
+  return supersedeByDay(rows, (f) => `${f.category}|${f.label}`, options.onDay);
 }
 
 export function getCaseActionRules(db: Db, caseId: string): t.CaseActionRuleRow[] {

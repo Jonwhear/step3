@@ -20,6 +20,7 @@ import {
 } from "@/content/labs";
 import type { Db } from "@/db/client";
 import * as t from "@/db/schema";
+import { supersedeByDay } from "@/domain/cases";
 
 export type LabFlag =
   | "NORMAL"
@@ -126,13 +127,18 @@ export function getLabDefinitionByCode(db: Db, code: string): t.LabDefinitionRow
   return db.select().from(t.labDefinition).where(eq(t.labDefinition.code, code)).get() ?? null;
 }
 
-export function getCaseLabResults(db: Db, caseId: string): t.CaseLabResultRow[] {
-  return db
+export function getCaseLabResults(
+  db: Db,
+  caseId: string,
+  options: { onDay?: number } = {},
+): t.CaseLabResultRow[] {
+  const rows = db
     .select()
     .from(t.caseLabResult)
     .where(eq(t.caseLabResult.caseId, caseId))
     .orderBy(asc(t.caseLabResult.displayOrder))
     .all();
+  return supersedeByDay(rows, (r) => r.labDefinitionId, options.onDay);
 }
 
 /**
@@ -147,9 +153,11 @@ export function buildLabPanels(
     /** Action codes the learner has taken; null means "reveal everything". */
     takenActionCodes: ReadonlySet<string> | null;
     patientSex?: "M" | "F" | null;
+    /** The hospital day to read the chart as of; omit for every result. */
+    onDay?: number;
   },
 ): LabPanelView[] {
-  const rows = getCaseLabResults(db, caseId);
+  const rows = getCaseLabResults(db, caseId, { onDay: options.onDay });
   if (rows.length === 0) return [];
 
   const definitionIds = [...new Set(rows.map((r) => r.labDefinitionId))];
@@ -224,21 +232,27 @@ export interface ImagingResultView {
   thumbnailAssetPath: string | null;
 }
 
-export function getCaseImaging(db: Db, caseId: string): t.CaseImagingResultRow[] {
-  return db
+export function getCaseImaging(
+  db: Db,
+  caseId: string,
+  options: { onDay?: number } = {},
+): t.CaseImagingResultRow[] {
+  const rows = db
     .select()
     .from(t.caseImagingResult)
     .where(eq(t.caseImagingResult.caseId, caseId))
     .orderBy(asc(t.caseImagingResult.displayOrder))
     .all();
+  return supersedeByDay(rows, (r) => r.studyName, options.onDay);
 }
 
 export function buildImagingViews(
   db: Db,
   caseId: string,
   takenActionCodes: ReadonlySet<string> | null,
+  options: { onDay?: number } = {},
 ): ImagingResultView[] {
-  return getCaseImaging(db, caseId)
+  return getCaseImaging(db, caseId, { onDay: options.onDay })
     .filter(
       (row) =>
         !takenActionCodes ||

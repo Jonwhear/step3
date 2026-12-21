@@ -4,6 +4,7 @@ import { PageShell } from "@/components/layout/PageShell";
 import { Badge, Card, Disclosure, ProgressBar, SectionHeading } from "@/components/ui";
 import {
   buildCoverageTotals,
+  buildDifficultyMix,
   describeLearningPointCoverage,
   listLearningPoints,
 } from "@/domain/content/provenance";
@@ -26,6 +27,7 @@ export const dynamic = "force-dynamic";
 export default async function CoveragePage() {
   const database = db();
   const totals = buildCoverageTotals(database);
+  const mix = buildDifficultyMix(database);
 
   const points = listLearningPoints(database)
     .map((point) => describeLearningPointCoverage(database, point.id))
@@ -52,6 +54,43 @@ export default async function CoveragePage() {
           Where each learning point came from, and where it is actually tested.
           A point nothing maps to is a point the library teaches nowhere.
         </p>
+
+        {/* --------------------------- question mix --------------------------- */}
+        {mix.total > 0 ? (
+          <section className="mt-4">
+            <SectionHeading>Question difficulty, as authored</SectionHeading>
+            <Card className="p-4">
+              <div className="flex items-end gap-1.5">
+                {mix.levels.map((count, index) => {
+                  const tallest = Math.max(...mix.levels, 1);
+                  return (
+                    <div key={index} className="flex-1 text-center">
+                      <div
+                        className="mx-auto w-full rounded-t bg-clinical-500"
+                        style={{ height: `${Math.round((count / tallest) * 72) + 2}px` }}
+                        aria-hidden="true"
+                      />
+                      <p className="mt-1 font-mono text-[11px] tabular-nums text-ink-700">
+                        {count}
+                      </p>
+                      <p className="font-mono text-[10px] text-ink-400">{index + 1}</p>
+                    </div>
+                  );
+                })}
+              </div>
+              <p className="mt-3 border-t border-ink-100 pt-2 text-xs text-ink-500">
+                {mix.total} question{mix.total === 1 ? "" : "s"}
+                {mix.untagged > 0 ? (
+                  <>
+                    {" · "}
+                    {mix.untagged} untagged, treated as 3
+                  </>
+                ) : null}
+                . A bank that is all one level is a bank you outgrow.
+              </p>
+            </Card>
+          </section>
+        ) : null}
 
         {/* ------------------------------ totals ------------------------------ */}
         <section className="mt-4">

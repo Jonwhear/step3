@@ -21,3 +21,9 @@ data/
 next-env.d.ts
 .tsbuildinfo
 *.tsbuildinfo
+
+# Case media. The folders are tracked (so the app has somewhere to look) but
+# the images are not: they are the user's own files, and the licence rules on
+# content apply to pictures too.
+public/*/*
+!public/README.md

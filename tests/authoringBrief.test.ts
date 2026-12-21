@@ -304,3 +304,75 @@ describe("what the brief promises the author", () => {
     expect(BRIEF).toMatch(/not\s*\n?\s*shown at all until the learner has worked a full day/);
   });
 });
+
+describe("the brief's day-indexed and media fields", () => {
+  it("documents onDay, and the schema takes it everywhere the brief says", () => {
+    expect(BRIEF).toContain("### onDay");
+    const parsed = caseTemplateSchema.safeParse({
+      ...EXAMPLE_PACK.content.cases[0],
+      findings: [
+        { category: "VITAL", label: "Heart rate", value: "78", initiallyVisible: true },
+        { category: "VITAL", label: "Heart rate", value: "112", initiallyVisible: true, onDay: 3 },
+      ],
+      labs: [{ labCode: "CR", value: "1.9", onDay: 3 }],
+      imaging: [
+        { studyName: "Renal ultrasound", modality: "US", impression: "Hydronephrosis.", onDay: 3 },
+      ],
+    });
+    expect(parsed.success ? [] : parsed.error.issues.map((i) => i.path.join("."))).toEqual([]);
+  });
+
+  it("documents a prompt's day and difficulty, and both parse", () => {
+    expect(BRIEF).toContain("#### `onDay` and `difficulty`");
+    const parsed = casePromptSchema.safeParse({
+      stage: "ROUNDS",
+      promptText: "The creatinine has risen. What explains it?",
+      responseType: "MULTIPLE_CHOICE",
+      answerConfig: {
+        kind: "MULTIPLE_CHOICE",
+        choices: [
+          { key: "a", text: "Obstruction" },
+          { key: "b", text: "Nothing has changed" },
+        ],
+        correctKey: "a",
+      },
+      onDay: 3,
+      difficulty: 4,
+    });
+    expect(parsed.success).toBe(true);
+    // Untagged stays untagged rather than silently becoming a 3.
+    const untagged = casePromptSchema.parse({
+      stage: "ROUNDS",
+      promptText: "A question with no difficulty stated at all.",
+      responseType: "MULTIPLE_CHOICE",
+      answerConfig: {
+        kind: "MULTIPLE_CHOICE",
+        choices: [
+          { key: "a", text: "One" },
+          { key: "b", text: "Two" },
+        ],
+        correctKey: "a",
+      },
+    });
+    expect(untagged.difficulty).toBeUndefined();
+  });
+
+  it("documents where images are served from, and names the fields that exist", () => {
+    expect(BRIEF).toContain("findings[].imageAssetPath");
+    expect(BRIEF).toContain("public/findings/");
+    expect(BRIEF).toContain("public/imaging/");
+    const parsed = caseTemplateSchema.safeParse({
+      ...EXAMPLE_PACK.content.cases[0],
+      findings: [
+        {
+          category: "ECG",
+          label: "12-lead ECG",
+          value: "Sinus tachycardia at 112",
+          initiallyVisible: true,
+          imageAssetPath: "ecg/sinus-tach-112.png",
+        },
+      ],
+    });
+    expect(parsed.success).toBe(true);
+  });
+});

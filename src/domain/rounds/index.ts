@@ -115,8 +115,22 @@ export function roundsPromptForDay(
   }
 
   const spent = new Set(responses.map((r) => r.promptId));
-  const remaining = seededShuffle(prompts, `rounds|${patient.id}`).filter((p) => !spent.has(p.id));
-  return { prompt: remaining[0] ?? null, answeredToday: false };
+  const day = hospitalDayOn(patient, today);
+
+  const shuffled = seededShuffle(prompts, `rounds|${patient.id}`);
+  const remaining = shuffled
+    .filter((p) => !spent.has(p.id))
+    // `onDay` is the day a question becomes askable, not the only day it can
+    // be asked — a learner who skips a day should not lose the question.
+    .filter((p) => p.onDay === null || p.onDay <= day);
+
+  // A question that unlocked on a later day is asked on the day it unlocks:
+  // it was written for the state the patient is in now. Otherwise the day's
+  // questions ramp, easiest first, with the shuffle breaking ties.
+  const ordered = [...remaining].sort(
+    (a, b) => (b.onDay ?? 0) - (a.onDay ?? 0) || (a.difficulty ?? 3) - (b.difficulty ?? 3),
+  );
+  return { prompt: ordered[0] ?? null, answeredToday: false };
 }
 
 export function outstandingWork(
@@ -267,7 +281,7 @@ export function recordObservations(
     units: string | null;
   }[] = [];
 
-  for (const finding of getCaseFindings(db, patient.caseId)) {
+  for (const finding of getCaseFindings(db, patient.caseId, { onDay: day })) {
     if (finding.category !== "VITAL") continue;
     rows.push({
       observationKey: observationKeyForVital(finding.label),
@@ -279,7 +293,10 @@ export function recordObservations(
 
   const takenCodes = new Set(listPatientActions(db, patient.id).map((a) => a.actionCode));
   const unlocked = patient.entryMode === "HANDOFF" ? null : takenCodes;
-  for (const panel of buildLabPanels(db, patient.caseId, { takenActionCodes: unlocked })) {
+  for (const panel of buildLabPanels(db, patient.caseId, {
+    takenActionCodes: unlocked,
+    onDay: day,
+  })) {
     for (const result of panel.results) {
       rows.push({
         observationKey: observationKeyForLab(result.code),
@@ -361,6 +378,8 @@ export interface EncounterFinding {
   category: string;
   label: string;
   value: string;
+  /** An image of the finding itself — an ECG strip, a photograph. */
+  imageAssetPath: string | null;
 }
 
 export interface PriorAnswer {
@@ -447,7 +466,7 @@ export function buildRoundsEncounter(
   const takenCodes = new Set(listPatientActions(db, patient.id).map((a) => a.actionCode));
   const unlocked = patient.entryMode === "HANDOFF" ? null : takenCodes;
 
-  const allFindings = getCaseFindings(db, patient.caseId);
+  const allFindings = getCaseFindings(db, patient.caseId, { onDay: day });
   const vitals: EncounterVital[] = allFindings
     .filter((f) => f.category === "VITAL")
     .map((finding) => {
@@ -462,6 +481,7 @@ export function buildRoundsEncounter(
     });
 
   const labPanels: EncounterLabPanel[] = buildLabPanels(db, patient.caseId, {
+    onDay: day,
     takenActionCodes: unlocked,
     patientSex: (template.patientSex as "M" | "F" | null) ?? null,
   }).map((panel: LabPanelView) => ({
@@ -500,6 +520,7 @@ export function buildRoundsEncounter(
       category: f.category,
       label: f.label,
       value: f.units ? `${f.value} ${f.units}` : f.value,
+      imageAssetPath: f.imageAssetPath,
     }));
 
   const promptsById = new Map(
@@ -551,7 +572,7 @@ export function buildRoundsEncounter(
     answeredToday,
     vitals,
     labPanels,
-    imaging: buildImagingViews(db, patient.caseId, unlocked),
+    imaging: buildImagingViews(db, patient.caseId, unlocked, { onDay: day }),
     findings,
     problems,
     planSignedOn: signedOn,
