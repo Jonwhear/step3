@@ -13,6 +13,7 @@ import { loadDemoContent } from "@/content/demo";
 import type { Db } from "@/db/client";
 import * as t from "@/db/schema";
 import { refreshAllLearningPointStatuses } from "@/domain/content/provenance";
+import { writeLectureChildren } from "@/domain/content/writers";
 import { seedHospitalRooms } from "@/domain/rooms";
 import { nowIso } from "@/lib/date";
 
@@ -443,52 +444,7 @@ export function seedDemoContent(db: Db): SeedResult {
         .run();
       result.lectures += 1;
 
-      tx.delete(t.lectureConcept).where(eq(t.lectureConcept.lectureId, lectureId)).run();
-      for (const code of l.conceptCodes) {
-        tx.insert(t.lectureConcept)
-          .values({ lectureId, conceptId: id("concept", code) })
-          .run();
-      }
-
-      // Structured sections when the lecture authors them; otherwise one
-      // section per script paragraph with no heading, which the player renders
-      // as "Part N". Either way the audio path is identical (spec §17).
-      tx.delete(t.lectureSection).where(eq(t.lectureSection.lectureId, lectureId)).run();
-      const sections = l.sections?.length
-        ? l.sections.map((s) => ({
-            heading: s.heading,
-            body: s.body,
-            mediaType: s.mediaType ?? null,
-            mediaAssetPath: s.mediaAssetPath ?? null,
-            caption: s.caption ?? null,
-            altText: s.altText ?? null,
-          }))
-        : l.audioScript.map((body) => ({
-            heading: "",
-            body,
-            mediaType: null,
-            mediaAssetPath: null,
-            caption: null,
-            altText: null,
-          }));
-
-      sections.forEach((section, index) => {
-        tx.insert(t.lectureSection)
-          .values({
-            id: `${lectureId}:section:${index}`,
-            lectureId,
-            heading: section.heading,
-            body: section.body,
-            displayOrder: index,
-            ttsOrder: index,
-            mediaType: section.mediaType,
-            mediaAssetPath: section.mediaAssetPath,
-            caption: section.caption,
-            altText: section.altText,
-          })
-          .run();
-        result.lectureSections += 1;
-      });
+      result.lectureSections += writeLectureChildren(tx, lectureId, l);
     }
 
     /* --------------------- sources & learning points ---------------------- */

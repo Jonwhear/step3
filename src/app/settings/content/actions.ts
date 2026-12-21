@@ -15,6 +15,7 @@ import {
   deleteCasePermanently,
   duplicateCase,
   markCaseReviewed,
+  publishValidDrafts,
   setCaseStatus,
   updateCase,
   type CaseStatus,
@@ -155,8 +156,12 @@ export interface PackImportState {
     counts: Record<string, number>;
     conflicts: { kind: string; code: string }[];
     migrationNotes: string[];
+    /** Codes the pack names but does not carry; non-empty blocks the import. */
+    unresolved: string[];
   };
   imported?: Record<string, number>;
+  /** The pack just imported, so its drafts can be published in one go. */
+  packId?: string;
 }
 
 /**
@@ -193,6 +198,7 @@ export async function inspectPackAction(
       counts: summary.counts,
       conflicts: summary.conflicts,
       migrationNotes: summary.migrationNotes.map((n) => n.message),
+      unresolved: summary.unresolved,
     },
   };
 }
@@ -215,5 +221,36 @@ export async function confirmPackImportAction(
   revalidateContent();
   if (!result.ok) return { status: "idle", error: result.error };
 
-  return { status: "imported", imported: result.imported };
+  const packId =
+    typeof parsed === "object" && parsed !== null
+      ? ((parsed as { manifest?: { packId?: unknown } }).manifest?.packId as string | undefined)
+      : undefined;
+
+  return { status: "imported", imported: result.imported, packId };
+}
+
+export interface BulkPublishState {
+  status: "idle" | "done";
+  published?: number;
+  blocked?: { code: string; title: string; errorCount: number }[];
+  error?: string;
+}
+
+/**
+ * Publishes every draft that validates, in a pack or across the library.
+ *
+ * Twenty imported patients were twenty trips through the case page, and the
+ * reason nothing appeared on the service — drafts are invisible to the
+ * scheduler — was not stated anywhere the learner was looking. The validation
+ * gate is unchanged: a case that does not validate stays a draft and is named
+ * in the result.
+ */
+export async function publishValidDraftsAction(
+  _prev: BulkPublishState,
+  formData: FormData,
+): Promise<BulkPublishState> {
+  const packId = String(formData.get("packId") ?? "").trim() || undefined;
+  const result = publishValidDrafts(db(), { packId });
+  revalidateContent();
+  return { status: "done", published: result.published, blocked: result.blocked };
 }

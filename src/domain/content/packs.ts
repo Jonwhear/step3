@@ -27,6 +27,7 @@ import {
 import type { Db } from "@/db/client";
 import * as t from "@/db/schema";
 import { nowIso } from "@/lib/date";
+import { lectureId, writeLectureChildren } from "./writers";
 
 /** The version this build writes. Bump only on a breaking shape change. */
 export const CURRENT_PACK_SCHEMA_VERSION = 2;
@@ -192,6 +193,12 @@ export interface PackSummary {
   conflicts: { kind: string; code: string }[];
   compatible: boolean;
   migrationNotes: MigrationNote[];
+  /**
+   * Codes the pack names but neither carries nor finds installed. Non-empty
+   * means the import will be refused, and the confirmation screen says so
+   * before the learner presses the button rather than after.
+   */
+  unresolved: string[];
 }
 
 /**
@@ -231,6 +238,7 @@ export function summarisePack(db: Db, raw: unknown): { ok: false; error: string 
     ok: true,
     pack,
     summary: {
+      unresolved: findUnresolvedReferences(db, pack),
       manifest: pack.manifest,
       counts: {
         concepts: pack.content.concepts.length,
@@ -635,6 +643,8 @@ export interface ImportResult {
     labDefinitions: number;
     cases: number;
     lectures: number;
+    /** A lecture without these imports as a header with no body. */
+    lectureSections: number;
     /* Case children. A case without these imports as an empty shell. */
     findings: number;
     labResults: number;
@@ -654,6 +664,7 @@ const EMPTY_IMPORT_COUNTS: ImportResult["imported"] = {
   labDefinitions: 0,
   cases: 0,
   lectures: 0,
+  lectureSections: 0,
   findings: 0,
   labResults: 0,
   imagingStudies: 0,
@@ -672,35 +683,145 @@ const EMPTY_IMPORT_COUNTS: ImportResult["imported"] = {
  * constraint error. These columns carry no SQL foreign key, so without this a
  * bad code would import silently and only fail in front of a learner.
  */
-function findUnresolvedReferences(db: Db, pack: ContentPackFile): string[] {
-  const problems: string[] = [];
+/**
+ * Every code a pack's cases name, by kind.
+ *
+ * Collected from the authoring shapes rather than from rows, because this runs
+ * before anything is written. The point is to refuse a pack at the door rather
+ * than let it import "successfully" and leave every case unusable.
+ */
+function collectPackReferences(pack: ContentPackFile): {
+  concepts: Map<string, Set<string>>;
+  labs: Map<string, Set<string>>;
+  actions: Map<string, Set<string>>;
+} {
+  const concepts = new Map<string, Set<string>>();
+  const labs = new Map<string, Set<string>>();
+  const actions = new Map<string, Set<string>>();
 
-  const conceptCodes = new Set(pack.content.concepts.map((c) => c.code));
-  for (const row of db.select({ code: t.concept.code }).from(t.concept).all()) {
-    conceptCodes.add(row.code);
-  }
-
-  const labCodes = new Set(pack.content.labDefinitions.map((l) => l.code));
-  for (const row of db.select({ code: t.labDefinition.code }).from(t.labDefinition).all()) {
-    labCodes.add(row.code);
-  }
+  const note = (into: Map<string, Set<string>>, code: string | undefined | null, by: string) => {
+    if (!code) return;
+    const cases = into.get(code) ?? new Set<string>();
+    cases.add(by);
+    into.set(code, cases);
+  };
 
   for (const c of pack.content.cases) {
-    for (const link of c.concepts) {
-      if (!conceptCodes.has(link.code)) {
-        problems.push(
-          `Case "${c.code}" references concept "${link.code}", which is neither in this pack nor already installed.`,
-        );
+    for (const link of c.concepts) note(concepts, link.code, c.code);
+
+    for (const finding of c.findings ?? []) {
+      note(actions, finding.triggerActionCode, c.code);
+    }
+    for (const lab of c.labs ?? []) {
+      note(labs, lab.labCode, c.code);
+      note(actions, lab.triggerActionCode, c.code);
+    }
+    for (const study of c.imaging ?? []) {
+      note(actions, study.triggerActionCode, c.code);
+    }
+    for (const rule of c.actionRules ?? []) {
+      note(actions, rule.actionCode, c.code);
+      note(concepts, rule.conceptCode, c.code);
+    }
+    for (const problem of c.problems ?? []) {
+      note(concepts, problem.conceptCode, c.code);
+      for (const option of problem.options) {
+        note(actions, option.actionCode, c.code);
+        note(concepts, option.conceptCode, c.code);
       }
     }
-    for (const lab of c.labs) {
-      if (!labCodes.has(lab.labCode)) {
-        problems.push(
-          `Case "${c.code}" references laboratory code "${lab.labCode}", which is neither in this pack nor in the laboratory library.`,
-        );
+    for (const prompt of c.prompts) {
+      note(concepts, prompt.conceptCode, c.code);
+      // An ACTION prompt's options and answers are action codes like any other.
+      const config = prompt.answerConfig;
+      if (config.kind === "ACTION") {
+        for (const option of config.options) note(actions, option, c.code);
+        for (const answer of config.correctActionCodes) note(actions, answer, c.code);
       }
     }
   }
+
+  for (const lecture of pack.content.lectures) {
+    for (const code of lecture.conceptCodes) note(concepts, code, lecture.code);
+  }
+
+  return { concepts, labs, actions };
+}
+
+/**
+ * Refuses a pack that names something it does not carry and the installation
+ * does not have.
+ *
+ * Action codes matter as much as concepts and labs, and for a while they were
+ * not checked. A pack that carried one action and assumed the demo library
+ * held the other forty-five imported without complaint and left every case
+ * failing validation — on an installation with no demo content, which is a
+ * real configuration and not an edge case.
+ */
+function findUnresolvedReferences(db: Db, pack: ContentPackFile): string[] {
+  const referenced = collectPackReferences(pack);
+
+  const known = <T extends { code?: string; actionCode?: string }>(
+    carried: Iterable<string>,
+    installed: T[],
+    field: (row: T) => string,
+  ): Set<string> => {
+    const set = new Set(carried);
+    for (const row of installed) set.add(field(row));
+    return set;
+  };
+
+  const conceptCodes = known(
+    pack.content.concepts.map((c) => c.code),
+    db.select({ code: t.concept.code }).from(t.concept).all(),
+    (r) => r.code,
+  );
+  const labCodes = known(
+    pack.content.labDefinitions.map((l) => l.code),
+    db.select({ code: t.labDefinition.code }).from(t.labDefinition).all(),
+    (r) => r.code,
+  );
+  const actionCodes = known(
+    pack.content.actions.map((a) => a.actionCode),
+    db.select({ actionCode: t.actionDefinition.actionCode }).from(t.actionDefinition).all(),
+    (r) => r.actionCode,
+  );
+
+  const problems: string[] = [];
+  const report = (
+    referencedCodes: Map<string, Set<string>>,
+    available: Set<string>,
+    describe: (code: string, cases: string) => string,
+  ) => {
+    for (const [code, cases] of referencedCodes) {
+      if (available.has(code)) continue;
+      const named = [...cases].sort();
+      const where =
+        named.length > 3 ? `${named.slice(0, 3).join(", ")} and ${named.length - 3} more` : named.join(", ");
+      problems.push(describe(code, where));
+    }
+  };
+
+  // Reported once per missing code rather than once per use: a pack missing
+  // forty actions produced hundreds of lines saying the same few things.
+  report(
+    referenced.concepts,
+    conceptCodes,
+    (code, where) =>
+      `Concept "${code}" is neither in this pack nor already installed (used by ${where}).`,
+  );
+  report(
+    referenced.labs,
+    labCodes,
+    (code, where) =>
+      `Laboratory code "${code}" is neither in this pack nor in the laboratory library (used by ${where}).`,
+  );
+  report(
+    referenced.actions,
+    actionCodes,
+    (code, where) =>
+      `Action "${code}" is neither in this pack nor in the action library (used by ${where}).`,
+  );
 
   return problems;
 }
@@ -721,9 +842,14 @@ export function importPack(db: Db, raw: unknown): ImportResult {
 
   const unresolved = findUnresolvedReferences(db, pack);
   if (unresolved.length) {
+    // Capped: a pack missing forty actions should say what is wrong, not fill
+    // the screen with it.
+    const shown = unresolved.slice(0, 8).join(" ");
+    const rest =
+      unresolved.length > 8 ? ` …and ${unresolved.length - 8} further unresolved codes.` : "";
     return {
       ok: false,
-      error: `Nothing was imported. ${unresolved.join(" ")}`,
+      error: `Nothing was imported. ${shown}${rest}`,
       imported: empty,
     };
   }
@@ -1057,9 +1183,10 @@ export function importPack(db: Db, raw: unknown): ImportResult {
       }
 
       for (const lectureInput of pack.content.lectures) {
+        const id = lectureId(lectureInput.code);
         tx.insert(t.lecture)
           .values({
-            id: `lecture:${lectureInput.code}`,
+            id,
             code: lectureInput.code,
             title: lectureInput.title,
             specialty: lectureInput.specialty,
@@ -1072,9 +1199,24 @@ export function importPack(db: Db, raw: unknown): ImportResult {
             isDemo: false,
             contentOrigin: "IMPORTED",
           })
-          .onConflictDoNothing()
+          .onConflictDoUpdate({
+            target: t.lecture.id,
+            set: {
+              title: lectureInput.title,
+              specialty: lectureInput.specialty,
+              topic: lectureInput.topic,
+              lectureType: lectureInput.lectureType,
+              summary: lectureInput.summary,
+              audioScript: JSON.stringify(lectureInput.audioScript),
+              keyPointsJson: JSON.stringify(lectureInput.keyPoints),
+              estimatedMinutes: lectureInput.estimatedMinutes ?? 5,
+            },
+          })
           .run();
         counts.lectures += 1;
+        // Sections and concept links, which this used to skip: an imported
+        // lecture arrived as a header with no body and nothing said so.
+        counts.lectureSections += writeLectureChildren(tx, id, lectureInput);
       }
 
       /*

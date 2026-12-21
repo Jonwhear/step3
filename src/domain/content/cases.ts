@@ -13,7 +13,7 @@
  * meaningful, since they reference the case id.
  */
 
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import * as t from "@/db/schema";
 import { nowIso } from "@/lib/date";
@@ -314,6 +314,49 @@ export function publishCase(db: Db, caseId: string): CaseMutationResult {
     .where(eq(t.caseTemplate.id, caseId))
     .run();
   return { ok: true, caseId };
+}
+
+export interface BulkPublishResult {
+  published: number;
+  /** Cases left in draft because they do not validate, with the error count. */
+  blocked: { code: string; title: string; errorCount: number }[];
+}
+
+/**
+ * Publishes every draft case that validates, optionally within one pack.
+ *
+ * Importing twenty patients and then publishing them one at a time is twenty
+ * round trips through the same two screens, and it recurs with every batch.
+ * The gate is unchanged: a case that fails validation stays a draft and is
+ * named here, so this is a shortcut past the clicking and not past the rule.
+ */
+export function publishValidDrafts(db: Db, options: { packId?: string } = {}): BulkPublishResult {
+  const result: BulkPublishResult = { published: 0, blocked: [] };
+
+  const drafts = db
+    .select()
+    .from(t.caseTemplate)
+    .where(
+      options.packId
+        ? and(eq(t.caseTemplate.status, "DRAFT"), eq(t.caseTemplate.packId, options.packId))
+        : eq(t.caseTemplate.status, "DRAFT"),
+    )
+    .all();
+
+  for (const row of drafts) {
+    const outcome = publishCase(db, row.id);
+    if (outcome.ok) {
+      result.published += 1;
+      continue;
+    }
+    result.blocked.push({
+      code: row.code,
+      title: row.title,
+      errorCount: validateCase(db, row.id).errors.length,
+    });
+  }
+
+  return result;
 }
 
 export function setCaseStatus(db: Db, caseId: string, status: CaseStatus): CaseMutationResult {

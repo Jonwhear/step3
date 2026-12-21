@@ -416,6 +416,20 @@ harmless; dangling references are not.
 
 `synonyms` are lowercase spoken forms the speech matcher accepts.
 
+**This is now enforced, not advice.** An import is refused outright if a pack
+names a concept, action or lab code it neither carries nor finds installed,
+and the check runs on *Check pack* so you see it before the confirm button.
+Action codes are collected from everywhere they can hide:
+`findings[].triggerActionCode`, `labs[].triggerActionCode`,
+`imaging[].triggerActionCode`, `actionRules[].actionCode`,
+`problems[].options[].actionCode`, and an ACTION prompt's `options` and
+`correctActionCodes`. Concepts likewise, including the ones named only by a
+prompt, an action rule, a problem or a plan option.
+
+**Do not assume the demo library is installed.** An installation with no demo
+content is a real configuration, and a pack that relies on the bundled actions
+being there will refuse to import on one. Carry what you name.
+
 ---
 
 ## 8. Images
@@ -512,6 +526,20 @@ written before these notes import and run exactly as they did.
 - **§4 is the difficulty bar.** The part worth reading twice.
 
 **New in this revision**
+
+- **Unresolved action codes now refuse an import**, the way concepts and labs
+  already did (§7). A pack that named forty actions it did not carry used to
+  import "successfully" and leave every case failing validation. Each missing
+  code is reported once, with the cases that use it, in the *Check pack*
+  preview.
+- **Imported lectures get their body.** The importer wrote the lecture header
+  and neither its sections nor its concept links, so an imported lecture was
+  an empty shell. The seeder and the importer now share one writer.
+- **Publish a whole batch at once.** After importing, the summary says how
+  many cases arrived as drafts and that a draft never reaches the service, and
+  offers to publish every one that validates; the content library offers the
+  same. The validation gate is unchanged — anything that fails stays a draft
+  and is named.
 
 - **`onDay` on findings, labs and imaging** (§3). Write a value again with a
   later day and it supersedes the earlier one, so a creatinine can climb. The

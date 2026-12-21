@@ -13,12 +13,14 @@
  * the server rather than two.
  */
 
+import Link from "next/link";
 import { useActionState, useRef, useState } from "react";
 import {
   confirmPackImportAction,
   inspectPackAction,
   type PackImportState,
 } from "@/app/settings/content/actions";
+import { PublishDrafts } from "@/app/settings/content/PublishDrafts";
 import { Badge, Card } from "@/components/ui";
 
 const idle: PackImportState = { status: "idle" };
@@ -55,11 +57,10 @@ export function PackImport() {
   };
 
   if (importState.status === "imported") {
+    const cases = importState.imported?.cases ?? 0;
     return (
       <Card className="p-4">
-        <p className="text-sm font-medium text-good-700">
-          Import complete.
-        </p>
+        <p className="text-sm font-medium text-good-700">Import complete.</p>
         <ul className="mt-2 space-y-0.5">
           {Object.entries(importState.imported ?? {}).map(([kind, count]) => (
             <li key={kind} className="text-sm text-ink-700">
@@ -67,10 +68,26 @@ export function PackImport() {
             </li>
           ))}
         </ul>
-        <p className="mt-3 text-xs text-ink-500">
-          Imported cases arrive as drafts. Review and publish them in the content
-          library before they can reach your service.
-        </p>
+
+        {/* The thing that was missing: importing twenty patients and finding
+            an empty service, with nothing on this screen connecting the two. */}
+        {cases > 0 ? (
+          <div className="mt-3 rounded-lg border border-warn-200 bg-warn-50 p-3">
+            <p className="text-sm text-warn-700">
+              {cases} case{cases === 1 ? "" : "s"} imported as draft
+              {cases === 1 ? "" : "s"}. A draft is invisible to the scheduler, so
+              nothing reaches your service until it is published.
+            </p>
+            <PublishDrafts packId={importState.packId} />
+          </div>
+        ) : null}
+
+        <Link
+          href="/settings/content"
+          className="mt-3 inline-block text-xs font-medium text-clinical-600"
+        >
+          Content library ›
+        </Link>
       </Card>
     );
   }
@@ -165,7 +182,9 @@ export function PackImport() {
                 {inspectState.summary.author ? ` · ${inspectState.summary.author}` : ""}
               </p>
             </div>
-            <Badge tone="good">Compatible</Badge>
+            <Badge tone={inspectState.summary.unresolved.length > 0 ? "bad" : "good"}>
+              {inspectState.summary.unresolved.length > 0 ? "Cannot import" : "Compatible"}
+            </Badge>
           </div>
 
           <dl className="mt-3 space-y-1 border-t border-ink-100 pt-3 text-sm">
@@ -198,6 +217,34 @@ export function PackImport() {
             </div>
           ) : null}
 
+          {/* Said before the button, not after it: a pack that names an action
+              it does not carry imports into cases that all fail validation,
+              and that is not obvious from a success message. */}
+          {inspectState.summary.unresolved.length > 0 ? (
+            <div className="mt-3 rounded-lg border border-bad-200 bg-bad-50 p-3">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-bad-700">
+                {inspectState.summary.unresolved.length} unresolved reference
+                {inspectState.summary.unresolved.length === 1 ? "" : "s"}
+              </p>
+              <ul className="mt-1 space-y-0.5">
+                {inspectState.summary.unresolved.slice(0, 10).map((problem) => (
+                  <li key={problem} className="text-xs text-bad-700">
+                    {problem}
+                  </li>
+                ))}
+              </ul>
+              {inspectState.summary.unresolved.length > 10 ? (
+                <p className="mt-1 text-xs text-bad-700">
+                  …and {inspectState.summary.unresolved.length - 10} more.
+                </p>
+              ) : null}
+              <p className="mt-2 text-xs text-bad-700">
+                The pack must carry these, or they must already be installed.
+                Nothing will be imported until it does.
+              </p>
+            </div>
+          ) : null}
+
           {inspectState.summary.conflicts.length > 0 ? (
             <div className="mt-3 rounded-lg border border-warn-200 bg-warn-50 p-3">
               <p className="text-[11px] font-semibold uppercase tracking-wide text-warn-700">
@@ -221,7 +268,7 @@ export function PackImport() {
             <input type="hidden" name="payload" value={inspectState.payload ?? ""} />
             <button
               type="submit"
-              disabled={importing}
+              disabled={importing || inspectState.summary.unresolved.length > 0}
               className="h-12 w-full rounded-lg bg-clinical-600 text-sm font-semibold text-white disabled:opacity-50"
             >
               {importing ? "Importing…" : "Confirm import"}

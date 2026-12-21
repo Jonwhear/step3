@@ -2,6 +2,7 @@ import Link from "next/link";
 import { AppHeader } from "@/components/layout/AppHeader";
 import { PageShell } from "@/components/layout/PageShell";
 import { Badge, Card, SectionHeading, type Tone } from "@/components/ui";
+import { PublishDrafts } from "@/app/settings/content/PublishDrafts";
 import { CASE_STATUS_LABELS, listCaseSummaries, type CaseStatus } from "@/domain/content/cases";
 import { listContentPacks } from "@/domain/content/packs";
 import {
@@ -34,6 +35,9 @@ export default function ContentLibraryPage() {
 
   const withErrors = cases.filter((c) => c.errorCount > 0).length;
   const published = cases.filter((c) => c.status === "PUBLISHED").length;
+  const draftCases = cases.filter((c) => c.status === "DRAFT");
+  const drafts = draftCases.length;
+  const draftsWithErrors = draftCases.filter((c) => c.errorCount > 0).length;
 
   return (
     <>
@@ -69,6 +73,23 @@ export default function ContentLibraryPage() {
             <LibraryLink href="/settings/content/packs" label="Import / export packs" />
           </div>
         </Card>
+
+        {/* --- drafts waiting ----------------------------------------------- */}
+        {drafts > 0 ? (
+          <Card className="mt-4 border-warn-200 bg-warn-50 p-4">
+            <p className="text-sm text-warn-700">
+              {drafts} case{drafts === 1 ? "" : "s"} in draft. A draft is
+              invisible to the scheduler, so it never reaches your service.
+            </p>
+            <PublishDrafts label={`Publish the ${drafts - draftsWithErrors} that validate`} />
+            {draftsWithErrors > 0 ? (
+              <p className="mt-2 text-xs text-warn-700">
+                {draftsWithErrors} will stay in draft until their validation
+                errors are fixed.
+              </p>
+            ) : null}
+          </Card>
+        ) : null}
 
         {/* --- cases -------------------------------------------------------- */}
         <section className="mt-6">
