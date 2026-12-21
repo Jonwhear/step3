@@ -405,3 +405,29 @@ reader, or hedging. Concretely:
 
 If a case arrives with validation errors it imports as a draft and won't be
 scheduled until the errors are cleared; the case detail page lists them.
+
+---
+
+## 10. What changed, for authors who have written packs already
+
+Nothing here breaks an existing pack. Every change is additive, and packs
+written before these notes import and run exactly as they did.
+
+- **`choices[].why` is new** (§3, prompts). One line per option, shown in the
+  marked-up option list after answering. Without it the app falls back to the
+  `whyOthersWrong` paragraph, as before. This is the highest-value thing to
+  add to new content.
+- **Choice order is now shuffled by the app**, seeded per patient. Stop
+  arranging options, and never write one that depends on its position.
+- **A rounds question is asked once and never repeated.** Write one per
+  hospital day you want to be busy; two or three strong ones beat five.
+  Running out is fine — see below.
+- **Quiet days are a feature.** When a patient has no question left and every
+  problem has a management decision recorded, the app fills the day with a
+  spaced-repetition question drawn from an earlier patient whose concept has
+  come round again. That only works for prompts that carry a `conceptCode`,
+  so tag every prompt.
+- **`teachingPoint` appears only after a full day's work** on the patient, and
+  is no longer read out at handoff. Write it as what to carry away, not as a
+  hint, and never let it give the case away (§6).
+- **§4 is the difficulty bar.** It is the part worth reading twice.
