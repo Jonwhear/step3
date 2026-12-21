@@ -58,6 +58,8 @@ export default function RoundsPage() {
         imaging: encounter.imaging,
         findings: encounter.findings,
         priorAnswers: encounter.priorAnswers,
+        review: encounter.review,
+        quiet: encounter.quiet,
         problems: encounter.problems.map((problem) => ({
           id: problem.id,
           label: problem.label,

@@ -16,6 +16,7 @@ import {
   type Classification,
 } from "@/domain/constants";
 import { matchShortAnswer } from "@/domain/actions";
+import { seededShuffle } from "@/lib/seededRandom";
 
 /**
  * Whether this case authors any daily work at all — a rounds question or a
@@ -209,14 +210,30 @@ export function gradePromptResponse(
   }
 }
 
-/** Choice options for rendering, regardless of the underlying kind. */
-export function promptChoices(prompt: t.CasePromptRow): { key: string; text: string }[] {
+/**
+ * Choice options for rendering, regardless of the underlying kind.
+ *
+ * Pass a `seed` and the order is shuffled deterministically. Authored content
+ * puts the right answer first far more often than chance does, and a learner
+ * who notices that is practising the question bank rather than medicine. The
+ * shuffle is seeded on the patient and the prompt, so the order is stable
+ * across refreshes — re-reading a question must not rearrange it — while two
+ * patients on the same case see different orders.
+ *
+ * Grading is unaffected: the key travels with the text, and the key is what is
+ * submitted.
+ */
+export function promptChoices(
+  prompt: t.CasePromptRow,
+  seed?: string,
+): { key: string; text: string }[] {
   const config = parseAnswerConfig(prompt);
-  if (config.kind === "SHORT_TEXT") {
-    return config.suggestions.map((s) => ({ key: s, text: s }));
-  }
-  if (config.kind === "ACTION") {
-    return config.options.map((o) => ({ key: o, text: o }));
-  }
-  return config.choices.map((c) => ({ key: c.key, text: c.text }));
+  const choices =
+    config.kind === "SHORT_TEXT"
+      ? config.suggestions.map((s) => ({ key: s, text: s }))
+      : config.kind === "ACTION"
+        ? config.options.map((o) => ({ key: o, text: o }))
+        : config.choices.map((c) => ({ key: c.key, text: c.text }));
+
+  return seed ? seededShuffle(choices, `${seed}|${prompt.id}`) : choices;
 }

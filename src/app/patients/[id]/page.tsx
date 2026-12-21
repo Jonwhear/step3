@@ -188,7 +188,11 @@ export default async function PatientPage({
                 <p className="text-sm leading-relaxed text-ink-800">
                   {template.admissionOpening}
                 </p>
-                {template.teachingPoint ? (
+                {/* The teaching comes after the work. Offering it beside the
+                    opening line answers the case before the learner has had a
+                    chance to, which is the one thing a question bank must not
+                    do. It appears once they have worked a day on the patient. */}
+                {template.teachingPoint && patient.roundsCompleted > 0 ? (
                   <p className="mt-3">
                     <TeachingPoint text={template.teachingPoint} />
                   </p>
@@ -256,6 +260,8 @@ export default async function PatientPage({
               findings={encounter.findings}
               problems={problems}
               priorAnswers={encounter.priorAnswers}
+              review={encounter.review}
+              quiet={encounter.quiet}
               dischargeEligible={encounter.dischargeEligible}
               showReferenceRanges={prefs.labs.showReferenceRanges}
               audio={getAudioPreferences(database)}
@@ -270,7 +276,7 @@ export default async function PatientPage({
                             id: dischargePrompt.id,
                             promptText: dischargePrompt.promptText,
                             responseType: dischargePrompt.responseType,
-                            choices: promptChoices(dischargePrompt),
+                            choices: promptChoices(dischargePrompt, patient.id),
                             allowsFreeText: dischargePrompt.responseType === "SHORT_TEXT",
                           }
                         : null

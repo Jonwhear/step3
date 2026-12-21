@@ -130,6 +130,8 @@ export const STUDY_EVENT_TYPES = [
   "LECTURE_COMPLETED",
   "PATIENT_ASSIGNED",
   "PLAN_SIGNED",
+  /** A spaced-retrieval question answered on a quiet ward day. */
+  "REVIEW_ANSWERED",
 ] as const;
 export type StudyEventType = (typeof STUDY_EVENT_TYPES)[number];
 

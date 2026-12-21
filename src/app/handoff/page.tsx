@@ -43,7 +43,6 @@ export default function HandoffPage() {
         caseTitle: template.title,
         diagnosis: template.primaryDiagnosis,
         script: `Room ${patient.roomNumber}. ${patient.patientName}. ${script}`,
-        teachingPoint: template.teachingPoint,
         isNew,
         hospitalDay: panelPatient.hospitalDay,
       };

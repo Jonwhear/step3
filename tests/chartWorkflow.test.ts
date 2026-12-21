@@ -480,11 +480,11 @@ describe("what ends the patient's day", () => {
     const prompt = getCasePrompts(ctx.db, patient.caseId, "ROUNDS")[0];
     if (!prompt) throw new Error("fixture: no rounds prompt");
 
-    expect(outstandingWork(ctx.db, patient, DAY_2)).toEqual({ question: true, plan: false });
+    expect(outstandingWork(ctx.db, patient, DAY_2)).toEqual({ question: true, plan: false, review: false });
     expect(completeRoundIfDone(ctx.db, patient, template, DAY_2)).toBe(false);
 
     answerOn(patient.id, prompt.id, DAY_2);
-    expect(outstandingWork(ctx.db, patient, DAY_2)).toEqual({ question: false, plan: false });
+    expect(outstandingWork(ctx.db, patient, DAY_2)).toEqual({ question: false, plan: false, review: false });
     expect(completeRoundIfDone(ctx.db, patient, template, DAY_2)).toBe(true);
     expect(roundsStatusFor(ctx.db, getPatient(ctx.db, patient.id)!, DAY_2)).toBe(
       "COMPLETED_TODAY",
@@ -516,7 +516,7 @@ describe("what ends the patient's day", () => {
     syncEmergedProblems(ctx.db, moved.id, moved.caseId, 2);
     const open = unansweredProblems(ctx.db, moved.id, moved.caseId);
     expect(open.length).toBeGreaterThan(0);
-    expect(outstandingWork(ctx.db, moved, DAY_2)).toEqual({ question: false, plan: true });
+    expect(outstandingWork(ctx.db, moved, DAY_2)).toEqual({ question: false, plan: true, review: false });
     expect(completeRoundIfDone(ctx.db, moved, template, DAY_2)).toBe(false);
 
     // Answering the last one closes it, and writes the plan to the record —
@@ -526,7 +526,7 @@ describe("what ends the patient's day", () => {
       if (!option) throw new Error("fixture: problem with no options");
       setProblemSelections(ctx.db, moved.id, problem.id, [option.id]);
     }
-    expect(outstandingWork(ctx.db, moved, DAY_2)).toEqual({ question: false, plan: false });
+    expect(outstandingWork(ctx.db, moved, DAY_2)).toEqual({ question: false, plan: false, review: false });
     expect(completeRoundIfDone(ctx.db, moved, template, DAY_2)).toBe(true);
     expect(
       buildHospitalCourse(ctx.db, moved.id, moved.caseId).active.flatMap((p) => p.planItems),

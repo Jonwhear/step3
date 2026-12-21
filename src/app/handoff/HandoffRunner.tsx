@@ -25,7 +25,6 @@ export interface HandoffItem {
   caseTitle: string;
   diagnosis: string;
   script: string;
-  teachingPoint: string;
   isNew: boolean;
   hospitalDay: number;
 }
@@ -47,11 +46,7 @@ export function HandoffRunner({
     () =>
       items.map((item) => ({
         label: `${item.roomNumber} — ${item.patientName}`,
-        text: renderTextForSpeech(
-          item.isNew && item.teachingPoint
-            ? `${item.script} ${item.teachingPoint}`
-            : item.script,
-        ),
+        text: renderTextForSpeech(item.script),
       })),
     [items],
   );
@@ -119,17 +114,6 @@ export function HandoffRunner({
         <p className="mt-3 whitespace-pre-line text-sm leading-relaxed text-ink-800">
           {current.script}
         </p>
-
-        {current.isNew && current.teachingPoint ? (
-          <div className="mt-3 rounded-lg border border-clinical-200 bg-clinical-50 p-3">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-clinical-700">
-              Teaching point
-            </p>
-            <p className="mt-1 text-sm leading-relaxed text-clinical-700">
-              {current.teachingPoint}
-            </p>
-          </div>
-        ) : null}
 
         {/* The server re-renders after acceptance, so the confirmation is driven
             by the local set rather than by the (now stale) isNew flag. */}

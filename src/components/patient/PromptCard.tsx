@@ -35,6 +35,8 @@ export function PromptCard({
   onGraded,
   continueLabel = "Continue",
   onContinue,
+  label = "Question",
+  action = submitPromptAction,
 }: {
   patientId: string;
   prompt: PromptView;
@@ -43,8 +45,16 @@ export function PromptCard({
   onGraded?: (correct: boolean) => void;
   continueLabel?: string;
   onContinue?: () => void;
+  /** The caption above the stem; a review says what it is. */
+  label?: string;
+  /**
+   * Which server action grades it. A quiet day's review is graded by its own,
+   * because it belongs to an earlier patient and must not be written into
+   * this one's chart.
+   */
+  action?: (prev: PromptResultState, formData: FormData) => Promise<PromptResultState>;
 }) {
-  const [state, formAction, pending] = useActionState(submitPromptAction, initial);
+  const [state, formAction, pending] = useActionState(action, initial);
   const [selected, setSelected] = useState("");
   const [freeText, setFreeText] = useState("");
 
@@ -94,7 +104,7 @@ export function PromptCard({
     <Card className="p-4">
       <div className="flex items-start justify-between gap-3">
         <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-500">
-          Question
+          {label}
         </p>
         {player.supported ? (
           <button

@@ -32,6 +32,7 @@ import {
 } from "@/domain/chart";
 import { describeEvidence } from "@/domain/content/provenance";
 import { completeRoundIfDone } from "@/domain/rounds";
+import { hasReviewedOn, pickReviewQuestion } from "@/domain/review";
 import { completeLecture, getLectureConceptIds, startLecture } from "@/domain/lectures";
 import { introduceConcepts, updateConceptMastery } from "@/domain/mastery";
 import {
@@ -638,6 +639,95 @@ export async function answerProblemAction(
     harmful: verdict.harmful.map(asLine),
     dayClosed,
   };
+}
+
+/* ------------------------------ quiet days -------------------------------- */
+
+/**
+ * Answers the spaced-retrieval question a quiet day offers.
+ *
+ * The question belongs to an earlier patient, so nothing is written to this
+ * patient's prompt responses — that record is the chart of what was asked
+ * about *them*. What a review moves is the concept's mastery and its place in
+ * the spacing schedule, which is the whole point of asking again.
+ */
+export async function submitReviewAction(
+  _prev: PromptResultState,
+  formData: FormData,
+): Promise<PromptResultState> {
+  const patientId = String(formData.get("patientId") ?? "");
+  const promptId = String(formData.get("promptId") ?? "");
+  const response = String(formData.get("response") ?? "");
+  if (!patientId || !promptId || !response) {
+    return { status: "idle", error: "Please choose an answer before submitting." };
+  }
+
+  const database = db();
+  const patient = getPatient(database, patientId);
+  if (!patient) return { status: "idle", error: "Patient not found." };
+
+  const today = todayIso();
+  const question = pickReviewQuestion(database, patient, today);
+  if (!question || question.prompt.id !== promptId) {
+    return { status: "idle", error: "This review is no longer current." };
+  }
+  if (hasReviewedOn(database, patient.id, today)) {
+    return { status: "idle", error: "You have already reviewed on this patient today." };
+  }
+
+  const { prompt } = question;
+  const grade = gradePromptResponse(prompt, response);
+
+  recordStudyEvent(database, {
+    eventType: "REVIEW_ANSWERED",
+    patientInstanceId: patient.id,
+    caseId: patient.caseId,
+    conceptId: question.conceptId,
+    response,
+    correct: grade.correct,
+    metadata: { promptId: prompt.id, sourceCaseId: prompt.caseId },
+    date: today,
+  });
+
+  const update = updateConceptMastery(database, question.conceptId, grade.correct, today);
+  touchPatient(database, patient, today);
+
+  // The review was the day's work, so answering it closes the day.
+  const template = getCaseById(database, patient.caseId);
+  const refreshed = getPatient(database, patient.id);
+  if (template && refreshed) completeRoundIfDone(database, refreshed, template, today);
+
+  return {
+    status: "graded",
+    correct: grade.correct,
+    feedback: grade.feedback,
+    answerLabel: grade.answerLabel,
+    correctLabel: grade.correctLabel,
+    masteryLabel: `Mastery ${update.previousLevel} → ${update.newLevel}${
+      update.nextDueAt ? `, review ${update.nextDueAt}` : ""
+    }`,
+    whyCorrect: prompt.whyCorrect || undefined,
+    whyOthersWrong: prompt.whyOthersWrong || undefined,
+    caseEvidence: prompt.caseEvidence || undefined,
+    detailedExplanation: prompt.detailedExplanation || undefined,
+    sourceReferences: describeEvidence(database, "CASE_PROMPT", prompt.id),
+  };
+}
+
+/**
+ * Closes a day that asked nothing: no question left, no problem unanswered and
+ * nothing due for review. Agreeing that a patient needs no change today is a
+ * decision, and this is where the learner records it.
+ */
+export async function continueRoundAction(formData: FormData): Promise<void> {
+  const patientId = String(formData.get("patientId") ?? "");
+  const database = db();
+  const patient = getPatient(database, patientId);
+  if (!patient) return;
+  const template = getCaseById(database, patient.caseId);
+  if (!template) return;
+  completeRoundIfDone(database, patient, template, todayIso());
+  revalidateAll();
 }
 
 /* -------------------------------- discharge ------------------------------- */

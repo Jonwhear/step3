@@ -93,7 +93,7 @@ export default function AdmissionsPage() {
     id: p.id,
     promptText: p.promptText,
     responseType: p.responseType,
-    choices: promptChoices(p),
+    choices: promptChoices(p, patient.id),
     allowsFreeText: p.responseType === "SHORT_TEXT",
   }));
 

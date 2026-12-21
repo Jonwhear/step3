@@ -39,7 +39,9 @@ import {
   listPromptResponses,
   recordStudyEvent,
 } from "@/domain/patients";
-import { nowIso, todayIso, type IsoDate } from "@/lib/date";
+import { nowIso, todayIso, toIsoDate, type IsoDate } from "@/lib/date";
+import { seededShuffle } from "@/lib/seededRandom";
+import { hasReviewedOn, pickReviewQuestion, type ReviewQuestion } from "@/domain/review";
 
 /**
  * Where this patient stands today.
@@ -71,6 +73,50 @@ export function roundsStatusFor(
 export interface RoundWork {
   question: boolean;
   plan: boolean;
+  /**
+   * A quiet day's retrieval question. Only ever outstanding when the first two
+   * are not: a patient with real decisions to make is not interrupted for a
+   * flashcard.
+   */
+  review: boolean;
+}
+
+/**
+ * The rounds question this patient owes today, and whether it is already done.
+ *
+ * One new question a day, and never the same one twice. The cursor this used
+ * to walk wrapped when it ran out, so a patient who outlived their question
+ * list was asked yesterday's question again — which teaches recall of the app,
+ * not of medicine. A question already answered on any day is spent; when they
+ * are all spent the patient has a quiet day, which is a real thing that
+ * happens on a ward.
+ *
+ * The order is shuffled per patient, so two learners' patients on the same
+ * case do not walk the same script.
+ */
+export function roundsPromptForDay(
+  db: Db,
+  patient: t.PatientInstanceRow,
+  today: IsoDate = todayIso(),
+): { prompt: t.CasePromptRow | null; answeredToday: boolean } {
+  const prompts = getCasePrompts(db, patient.caseId, "ROUNDS");
+  if (prompts.length === 0) return { prompt: null, answeredToday: false };
+
+  const responses = listPromptResponses(db, patient.id).filter((r) => r.stage === "ROUNDS");
+
+  // Today's question stays on screen once it is answered, so the explanation
+  // the learner is reading is not swapped for tomorrow's question.
+  // `created_at` is a UTC instant and `today` a local calendar day, so the
+  // comparison converts rather than matching the stored string's prefix.
+  const askedToday = responses.find((r) => toIsoDate(new Date(r.createdAt)) === today);
+  if (askedToday) {
+    const prompt = prompts.find((p) => p.id === askedToday.promptId);
+    if (prompt) return { prompt, answeredToday: true };
+  }
+
+  const spent = new Set(responses.map((r) => r.promptId));
+  const remaining = seededShuffle(prompts, `rounds|${patient.id}`).filter((p) => !spent.has(p.id));
+  return { prompt: remaining[0] ?? null, answeredToday: false };
 }
 
 export function outstandingWork(
@@ -78,18 +124,22 @@ export function outstandingWork(
   patient: t.PatientInstanceRow,
   today: IsoDate = todayIso(),
 ): RoundWork {
-  const prompts = getCasePrompts(db, patient.caseId, "ROUNDS");
-  const prompt = prompts.length
-    ? prompts[patient.currentRoundPromptIndex % prompts.length]
-    : undefined;
+  const { prompt, answeredToday } = roundsPromptForDay(db, patient, today);
+  const question = prompt !== null && !answeredToday;
+  // A problem on the list with no management chosen is a question the learner
+  // has not answered yet. Once every problem has an answer there is nothing
+  // left to write, so the day closes on the answers themselves rather than on
+  // a separate signing gesture.
+  const plan = unansweredProblems(db, patient.id, patient.caseId).length > 0;
 
   return {
-    question: prompt ? !hasAnsweredPromptOn(db, patient.id, prompt.id, today) : false,
-    // A problem on the list with no management chosen is a question the
-    // learner has not answered yet. Once every problem has an answer there is
-    // nothing left to write, so the day closes on the answers themselves
-    // rather than on a separate signing gesture.
-    plan: unansweredProblems(db, patient.id, patient.caseId).length > 0,
+    question,
+    plan,
+    review:
+      !question &&
+      !plan &&
+      !hasReviewedOn(db, patient.id, today) &&
+      pickReviewQuestion(db, patient, today) !== null,
   };
 }
 
@@ -142,7 +192,7 @@ export function completeRoundIfDone(
   if (roundsStatusFor(db, patient, today) !== "DUE") return false;
 
   const work = outstandingWork(db, patient, today);
-  if (work.question || work.plan) return false;
+  if (work.question || work.plan || work.review) return false;
 
   // While `hospitalDayOn` still reports the day being closed, not the next one.
   recordObservations(db, patient, today);
@@ -351,6 +401,25 @@ export interface RoundsEncounterData {
   /** Problems that joined the list on the day being worked. */
   newProblemIds: string[];
   priorAnswers: PriorAnswer[];
+  /**
+   * A quiet day's retrieval question, drawn from a concept that is due and an
+   * earlier patient the learner has worked. Null when the day has real work,
+   * or when nothing is due yet.
+   */
+  review: {
+    promptId: string;
+    conceptName: string;
+    fromCaseTitle: string;
+    prompt: {
+      id: string;
+      promptText: string;
+      responseType: string;
+      choices: { key: string; text: string }[];
+      allowsFreeText: boolean;
+    };
+  } | null;
+  /** Nothing is owed today beyond acknowledging it. */
+  quiet: boolean;
 }
 
 /**
@@ -372,11 +441,8 @@ export function buildRoundsEncounter(
 
   const history = listObservationHistory(db, patient.id);
 
-  const prompts = getCasePrompts(db, patient.caseId, "ROUNDS");
-  // The cursor cycles, so a long-stay patient keeps generating questions.
-  const prompt = prompts.length
-    ? prompts[patient.currentRoundPromptIndex % prompts.length]
-    : undefined;
+  const { prompt, answeredToday } = roundsPromptForDay(db, patient, today);
+  const question = prompt !== null && !answeredToday;
 
   const takenCodes = new Set(listPatientActions(db, patient.id).map((a) => a.actionCode));
   const unlocked = patient.entryMode === "HANDOFF" ? null : takenCodes;
@@ -445,6 +511,16 @@ export function buildRoundsEncounter(
   const problems = buildChart(db, patient.id, patient.caseId);
   const signedOn = options.planSignedOn ?? lastPlanSignedDate(db, patient.id);
 
+  // A day with no question left and every problem answered is a quiet day.
+  // It still counts: the learner either agrees nothing changes, or spends the
+  // minute on something the spacing schedule says is due.
+  const quiet =
+    !question &&
+    unansweredProblems(db, patient.id, patient.caseId).length === 0 &&
+    roundsStatusFor(db, patient, today) === "DUE";
+  const review: ReviewQuestion | null =
+    quiet && !hasReviewedOn(db, patient.id, today) ? pickReviewQuestion(db, patient, today) : null;
+
   const priorAnswers: PriorAnswer[] = listPromptResponses(db, patient.id).map((response) => ({
     id: response.id,
     promptText: promptsById.get(response.promptId)?.promptText ?? "Question",
@@ -468,11 +544,11 @@ export function buildRoundsEncounter(
           id: prompt.id,
           promptText: prompt.promptText,
           responseType: prompt.responseType,
-          choices: promptChoices(prompt),
+          choices: promptChoices(prompt, patient.id),
           allowsFreeText: prompt.responseType === "SHORT_TEXT",
         }
       : null,
-    answeredToday: prompt ? hasAnsweredPromptOn(db, patient.id, prompt.id, today) : false,
+    answeredToday,
     vitals,
     labPanels,
     imaging: buildImagingViews(db, patient.caseId, unlocked),
@@ -484,5 +560,20 @@ export function buildRoundsEncounter(
       .filter((problem) => problem.added && problem.addedOnDay === day)
       .map((problem) => problem.id),
     priorAnswers,
+    review: review
+      ? {
+          promptId: review.prompt.id,
+          conceptName: review.conceptName,
+          fromCaseTitle: review.fromCaseTitle,
+          prompt: {
+            id: review.prompt.id,
+            promptText: review.prompt.promptText,
+            responseType: review.prompt.responseType,
+            choices: promptChoices(review.prompt, patient.id),
+            allowsFreeText: review.prompt.responseType === "SHORT_TEXT",
+          },
+        }
+      : null,
+    quiet,
   };
 }
