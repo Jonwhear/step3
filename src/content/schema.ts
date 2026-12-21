@@ -152,6 +152,14 @@ export type CaseActionRuleInput = z.input<typeof caseActionRuleSchema>;
 const choiceSchema = z.object({
   key: z.string().min(1),
   text: z.string().min(1),
+  /**
+   * Why this particular option is right or wrong. Optional, and absent on
+   * every pack written before it existed — those fall back to the prompt's
+   * single `whyOthersWrong` paragraph. Per-option is better: the learner
+   * wants to know why *the one they picked* was wrong, not to hunt for it in
+   * a paragraph about all of them.
+   */
+  why: z.string().default(""),
 });
 
 export const multipleChoiceConfigSchema = z.object({

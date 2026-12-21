@@ -35,7 +35,7 @@ and writes it in a single transaction, so a malformed pack changes nothing.
 ```
 
 `format` and `schemaVersion` are exact literals. Every collection may be empty
-except the ones your cases depend on — see §6.
+except the ones your cases depend on — see §7.
 
 ---
 
@@ -208,8 +208,10 @@ management unchosen.
   "answerConfig": {
     "kind": "MULTIPLE_CHOICE",
     "choices": [
-      { "key": "a", "text": "Permit it and recheck in an hour" },
-      { "key": "b", "text": "Start a nicardipine infusion to reach 120/80" }
+      { "key": "a", "text": "Permit it and recheck in an hour",
+        "why": "Perfusion of the penumbra depends on systemic pressure." },
+      { "key": "b", "text": "Start a nicardipine infusion to reach 120/80",
+        "why": "Dropping the pressure acutely extends the infarct." }
     ],
     "correctKey": "a"
   },
@@ -234,22 +236,87 @@ management unchosen.
 The four `why…` fields are the layered explanation shown after answering. All
 optional; absent sections simply don't render.
 
+#### `choices[].why` — one line per option
+
+Optional, and the single best thing you can add. After answering, the app
+re-renders the option list marked up, each with its own line: the learner
+reads why *the one they picked* was wrong instead of hunting for it in a
+paragraph about all four. A prompt with no `why` anywhere falls back to the
+`whyOthersWrong` paragraph, so older packs keep working unchanged.
+
+Write one sentence per option, including the correct one. Name the mechanism
+or the rule, not the verdict: "Dropping the pressure acutely extends the
+infarct" teaches; "this is incorrect" does not.
+
+#### Choice order does not matter
+
+The app shuffles the options, seeded per patient, so do not bother arranging
+them and do not worry that the answer is always first — it will not be. The
+consequence: **no option may depend on its position.** No "all of the above",
+no "both A and B", no "none of these".
+
+#### How many `ROUNDS` prompts to write
+
+One per hospital day you want to be busy. A question is spent once answered
+and is never asked again, so three rounds prompts means three days with a
+question. After that the patient has **quiet days**, which are deliberate: the
+app fills them with a spaced-repetition question drawn from an earlier patient
+whose concept has come round again. Two or three good questions beat five
+padded ones.
+
+`conceptCode` is what feeds that spacing engine. A prompt without one still
+works, but it never comes back for review, so tag every prompt.
+
 ---
 
-## 4. Rules that fail the import
+## 4. The difficulty bar
+
+This is the part that decides whether the app is worth using. Aim at the
+standard of a good commercial Step 3 question: **the selection should require
+thought, not recognition.** Shorter stems are fine — better, in fact — but the
+discrimination must be real.
+
+**A question is at the bar when:**
+
+- Every distractor is something a reasonable resident would actually consider
+  on this patient. If you can delete an option without changing the difficulty,
+  it was filler.
+- The discriminating fact is *in the case data*, not in the stem. The learner
+  should have to look at the potassium, the pressure or the film.
+- The stem states findings, not conclusions. "Bicarbonate 10, anion gap 25"
+  asks something; "she is in a severe anion-gap acidosis" has answered it.
+- Two options are defensible and one is better. The split is about timing,
+  sequence, threshold, or what to do *first* — the things Step 3 actually
+  tests.
+
+**A question is below the bar when:**
+
+- One option is obviously absurd ("Discharge home on arrival" against a septic
+  patient). Grading is not improved by a free throw.
+- It asks for a definition or a number that is simply recalled.
+- The stem gives the diagnosis away and then asks for the diagnosis.
+- It is a vocabulary test for a guideline nobody consults at 2am.
+
+Prefer management, sequencing and monitoring questions over naming ones, and
+write about *this* patient — "her creatinine has risen to 1.9 overnight", not
+"in acute kidney injury, which of the following…".
+
+---
+
+## 5. Rules that fail the import
 
 - at least one concept, with a code that resolves
 - at least one prompt, **including at least one `ROUNDS` prompt and one
   `DISCHARGE` prompt** — without them the case generates no work
 - `correctKey` matches exactly one choice; no duplicate choice keys
 - every `problems[].options` array has ≥2 entries
-- every referenced `conceptCode`, `actionCode` and `labCode` resolves (§6)
+- every referenced `conceptCode`, `actionCode` and `labCode` resolves (§7)
 - `patientAgeYears` between 0 and 120; `patientSex` is `M` or `F`
 - every vital has a value; every imaging study has an impression
 
 ---
 
-## 5. Where the text appears
+## 6. Where the text appears
 
 Worth knowing, because each piece is read in a different place:
 
@@ -258,14 +325,20 @@ Worth knowing, because each piece is read in a different place:
   Presentation section also shows it
 - `dailySignout` — the Summary tab's "Overnight sign-out", every day after; a
   clinic case shows it as "Last visit" instead
-- `teachingPoint` — hidden behind a small affordance on Summary, revealed on
-  hover or tap
+- `teachingPoint` — hidden behind a small affordance on Summary, and **not
+  shown at all until the learner has worked a full day on the patient**. It is
+  a consolidation line, not a hint: write what they should carry away having
+  already made the decisions, and never anything that gives the case away. No
+  coaching *about* the learner, either — "the bowel history is the reason this
+  happened, and it is easy to skip when a child looks this unwell" both spoils
+  the case and talks down to them. "Bowel and bladder function separates cord
+  compression from mechanical back pain" says the same thing and teaches.
 - `problems[].assessmentText` — the "Course" line under each problem in the
   hospital course
 
 ---
 
-## 6. Carry what you reference
+## 7. Carry what you reference
 
 The importer writes concepts, actions and lab definitions *before* cases, and
 skips any that already exist. So the safe rule is simple: **the pack carries
@@ -292,7 +365,7 @@ harmless; dangling references are not.
 
 ---
 
-## 7. Two things not to do
+## 8. Three things not to do
 
 **Don't invent clinical data.** Every value a patient shows must be in the case
 file. The engine has no fallback that makes something up — that is the whole
@@ -303,9 +376,24 @@ own words is the deliverable; verbatim proprietary explanations are not, and
 the app's own rules say so. The same goes for stems: write the patient, don't
 transcribe the question.
 
+**Don't write like a narrator.** The app's prose problem is a particular
+register — explaining the teaching while telling the story, flattering the
+reader, or hedging. Concretely:
+
+- No meta-commentary on the learner or the question: "this is easy to miss",
+  "many residents forget", "the key here is", "importantly", "it is worth
+  noting".
+- No giving away the answer inside the stem or the opening line. State
+  findings; let the reasoning be the learner's.
+- No padded transitions: "In this scenario, given the clinical picture
+  described above…". Cut to the fact.
+- Clinical register, not essay register. "Creatinine 1.9, up from 0.8" beats
+  "her renal function has shown a concerning deterioration".
+- One idea per sentence, and stop when the idea is finished.
+
 ---
 
-## 8. Loading it
+## 9. Loading it
 
 1. Save the pack as `.json`.
 2. Open `/settings/content/packs` and **drag the file onto the drop zone** (or

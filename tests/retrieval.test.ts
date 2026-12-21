@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { eq } from "drizzle-orm";
 import * as schema from "@/db/schema";
+import { casePromptSchema } from "@/content/schema";
 import { getCasePrompts, gradePromptResponse, promptChoices } from "@/domain/cases";
 import { updateConceptMastery } from "@/domain/mastery";
 import {
@@ -206,5 +207,49 @@ describe("when the teaching appears", () => {
   it("waits on the chart until the learner has worked a day", () => {
     const page = readFileSync("src/app/patients/[id]/page.tsx", "utf8");
     expect(page).toContain("template.teachingPoint && patient.roundsCompleted > 0");
+  });
+});
+
+describe("the review of each option", () => {
+  it("marks up the list the learner read, not a paragraph about it", () => {
+    const prompt = getCasePrompts(ctx.db, CASE_ID, "ROUNDS")[0];
+    if (!prompt) throw new Error("fixture: no rounds prompt");
+
+    const options = promptChoices(prompt);
+    const picked = options[1];
+    if (!picked) throw new Error("fixture: too few options");
+
+    const grade = gradePromptResponse(prompt, picked.key);
+    expect(grade.choiceVerdicts).toHaveLength(options.length);
+    expect(grade.choiceVerdicts.filter((v) => v.correct)).toHaveLength(1);
+    expect(grade.choiceVerdicts.filter((v) => v.chosen).map((v) => v.key)).toEqual([picked.key]);
+  });
+
+  it("leaves the rationale blank for content written before the field existed", () => {
+    const prompt = getCasePrompts(ctx.db, CASE_ID, "ROUNDS")[0];
+    if (!prompt) throw new Error("fixture: no rounds prompt");
+    // The demo library predates per-option rationale, so the app must still
+    // read it — and fall back to the prompt's single paragraph.
+    expect(gradePromptResponse(prompt, "a").choiceVerdicts.every((v) => v.why === "")).toBe(true);
+  });
+
+  it("carries a rationale through the pack schema when one is written", () => {
+    const parsed = casePromptSchema.parse({
+      stage: "ROUNDS",
+      promptText: "Which antibiotic covers this organism?",
+      responseType: "MULTIPLE_CHOICE",
+      answerConfig: {
+        kind: "MULTIPLE_CHOICE",
+        choices: [
+          { key: "a", text: "Ceftriaxone", why: "Standard non-ICU cover." },
+          { key: "b", text: "Vancomycin" },
+        ],
+        correctKey: "a",
+      },
+    });
+    const config = parsed.answerConfig;
+    if (config.kind !== "MULTIPLE_CHOICE") throw new Error("wrong kind");
+    expect(config.choices[0]?.why).toBe("Standard non-ICU cover.");
+    expect(config.choices[1]?.why).toBe("");
   });
 });

@@ -145,6 +145,16 @@ export function resolveAction(
 
 /* --------------------------------- prompts -------------------------------- */
 
+/** One option, after the answer is in. */
+export interface ChoiceVerdict {
+  key: string;
+  text: string;
+  correct: boolean;
+  chosen: boolean;
+  /** Why this option is right or wrong; blank when the case does not say. */
+  why: string;
+}
+
 export interface GradeResult {
   correct: boolean;
   feedback: string;
@@ -152,6 +162,12 @@ export interface GradeResult {
   answerLabel: string;
   /** The correct answer, shown after an incorrect response. */
   correctLabel: string;
+  /**
+   * Every option with its verdict, so the review can mark up the list the
+   * learner just read rather than describing it in a paragraph. Empty for
+   * kinds that have no fixed option list.
+   */
+  choiceVerdicts: ChoiceVerdict[];
 }
 
 /**
@@ -178,6 +194,13 @@ export function gradePromptResponse(
         feedback: correct ? prompt.correctFeedback : prompt.incorrectFeedback,
         answerLabel: chosen?.text ?? response,
         correctLabel: answer?.text ?? config.correctKey,
+        choiceVerdicts: config.choices.map((choice) => ({
+          key: choice.key,
+          text: choice.text,
+          correct: choice.key === config.correctKey,
+          chosen: choice.key === response,
+          why: choice.why ?? "",
+        })),
       };
     }
 
@@ -195,6 +218,7 @@ export function gradePromptResponse(
         feedback: correct ? prompt.correctFeedback : prompt.incorrectFeedback,
         answerLabel: selected.join(", ") || "(nothing selected)",
         correctLabel: config.correctActionCodes.join(", "),
+        choiceVerdicts: [],
       };
     }
 
@@ -205,6 +229,7 @@ export function gradePromptResponse(
         feedback: matched ? prompt.correctFeedback : prompt.incorrectFeedback,
         answerLabel: response,
         correctLabel: config.acceptedAnswers[0] ?? "",
+        choiceVerdicts: [],
       };
     }
   }

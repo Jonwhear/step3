@@ -170,7 +170,7 @@ export function PromptCard({
         </form>
       ) : (
         <div className="mt-4 space-y-3">
-          <PromptExplanation state={state} />
+          <PromptExplanation state={state} order={prompt.choices.map((c) => c.key)} />
           {state.masteryLabel ? (
             <p className="text-xs text-ink-400">{state.masteryLabel}</p>
           ) : null}
@@ -208,8 +208,18 @@ export function PromptCard({
  * simply absent when the case does not author it, so thin content still reads
  * cleanly rather than showing a page of empty headings.
  */
-function PromptExplanation({ state }: { state: PromptResultState }) {
+function PromptExplanation({
+  state,
+  order,
+}: {
+  state: PromptResultState;
+  /** The keys in the order this learner saw them, since the list is shuffled. */
+  order: string[];
+}) {
   const correct = Boolean(state.correct);
+  const verdicts = state.choiceVerdicts
+    ? [...state.choiceVerdicts].sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key))
+    : undefined;
   return (
     <div
       className={`rounded-lg border p-3 ${
@@ -240,10 +250,56 @@ function PromptExplanation({ state }: { state: PromptResultState }) {
 
       <ExplanationBlock title="Why" body={state.whyCorrect} />
       <ExplanationBlock title="What in the case points toward this" body={state.caseEvidence} />
-      <ExplanationBlock
-        title="Why the alternatives are less appropriate"
-        body={state.whyOthersWrong}
-      />
+
+      {/* Option by option, when the case says something about each. A learner
+          wants to know why the one *they* picked was wrong, which is work in a
+          paragraph about all of them. Cases written before per-option
+          rationale fall back to that paragraph. */}
+      {verdicts?.some((v) => v.why) ? (
+        <div className="mt-3">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-500">
+            Each option
+          </p>
+          <ul className="mt-1 space-y-2">
+            {verdicts.map((verdict) => (
+              <li key={verdict.key} className="flex gap-2">
+                <span
+                  aria-hidden="true"
+                  className={`mt-px shrink-0 font-mono text-xs ${
+                    verdict.correct ? "text-good-700" : "text-ink-400"
+                  }`}
+                >
+                  {verdict.correct ? "✓" : "✕"}
+                </span>
+                <span className="min-w-0">
+                  <span
+                    className={`block text-sm ${
+                      verdict.chosen ? "font-semibold text-ink-900" : "text-ink-800"
+                    }`}
+                  >
+                    {verdict.text}
+                    {verdict.chosen ? (
+                      <span className="ml-1.5 font-mono text-[10px] uppercase text-ink-400">
+                        yours
+                      </span>
+                    ) : null}
+                  </span>
+                  {verdict.why ? (
+                    <span className="block text-xs leading-relaxed text-ink-600">
+                      {verdict.why}
+                    </span>
+                  ) : null}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : (
+        <ExplanationBlock
+          title="Why the alternatives are less appropriate"
+          body={state.whyOthersWrong}
+        />
+      )}
       <ExplanationBlock title="Key clinical point" body={state.detailedExplanation} />
 
       {state.sourceReferences?.length ? (

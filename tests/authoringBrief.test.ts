@@ -10,7 +10,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { contentPackSchema } from "@/domain/content/packs";
-import { caseTemplateSchema } from "@/content/schema";
+import { casePromptSchema, caseTemplateSchema } from "@/content/schema";
 import {
   CARE_SETTINGS,
   CASE_STAGES,
@@ -270,5 +270,37 @@ describe("the brief's enum tables", () => {
     expect(quoted("`prompts[].responseType`")).toEqual(
       new Set(RESPONSE_TYPES.map(String)),
     );
+  });
+});
+
+describe("what the brief promises the author", () => {
+  it("documents the per-option rationale the app renders", () => {
+    // The brief tells authors to write `choices[].why`; if the schema ever
+    // stopped accepting it, every pack written to the brief would fail.
+    expect(BRIEF).toContain("choices[].why");
+    const parsed = casePromptSchema.safeParse({
+      stage: "ROUNDS",
+      promptText: "Which of these is the next step?",
+      responseType: "MULTIPLE_CHOICE",
+      answerConfig: {
+        kind: "MULTIPLE_CHOICE",
+        choices: [
+          { key: "a", text: "Blood cultures first", why: "They are sterilised by the dose." },
+          { key: "b", text: "Antibiotics first", why: "Only when access would delay them." },
+        ],
+        correctKey: "a",
+      },
+    });
+    expect(parsed.success).toBe(true);
+  });
+
+  it("tells the author that choice order is not theirs to control", () => {
+    // The app shuffles, so position-dependent options would be broken content.
+    expect(BRIEF).toMatch(/shuffles the options/);
+    expect(BRIEF).toMatch(/all of the above/i);
+  });
+
+  it("says when the teaching point appears, since it is no longer up front", () => {
+    expect(BRIEF).toMatch(/not\s*\n?\s*shown at all until the learner has worked a full day/);
   });
 });

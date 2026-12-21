@@ -22,6 +22,7 @@ import {
   getCasePrompts,
   gradePromptResponse,
   resolveAction,
+  type ChoiceVerdict,
 } from "@/domain/cases";
 import {
   addProblem,
@@ -284,6 +285,8 @@ export interface PromptResultState {
   caseEvidence?: string;
   detailedExplanation?: string;
   sourceReferences?: string[];
+  /** Every option with its verdict, for the marked-up review of the list. */
+  choiceVerdicts?: ChoiceVerdict[];
 }
 
 /**
@@ -373,6 +376,7 @@ export async function submitPromptAction(
     feedback: grade.feedback,
     answerLabel: grade.answerLabel,
     correctLabel: grade.correctLabel,
+    choiceVerdicts: grade.choiceVerdicts,
     masteryLabel,
     whyCorrect: prompt.whyCorrect || undefined,
     whyOthersWrong: prompt.whyOthersWrong || undefined,
@@ -703,6 +707,7 @@ export async function submitReviewAction(
     feedback: grade.feedback,
     answerLabel: grade.answerLabel,
     correctLabel: grade.correctLabel,
+    choiceVerdicts: grade.choiceVerdicts,
     masteryLabel: `Mastery ${update.previousLevel} → ${update.newLevel}${
       update.nextDueAt ? `, review ${update.nextDueAt}` : ""
     }`,
