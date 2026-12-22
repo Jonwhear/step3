@@ -20,7 +20,7 @@ import { useState } from "react";
 import { CurrentData } from "@/components/emr/CurrentData";
 import { ProblemQueue, type ProblemProp } from "@/components/emr/ProblemQueue";
 import { PromptCard, type PromptView } from "@/components/patient/PromptCard";
-import { continueRoundAction, submitReviewAction } from "@/app/actions";
+import { continueRoundAction } from "@/app/actions";
 import { Badge, Card, Disclosure } from "@/components/ui";
 import type {
   EncounterFinding,
@@ -31,14 +31,6 @@ import type {
 } from "@/domain/rounds";
 import type { ImagingResultView } from "@/domain/labs";
 import { formatShortDate } from "@/lib/date";
-
-/** A quiet day's retrieval question, as the server hands it over. */
-export interface ReviewPrompt {
-  promptId: string;
-  conceptName: string;
-  fromCaseTitle: string;
-  prompt: PromptView;
-}
 
 export interface RoundsEncounterProps {
   patientId: string;
@@ -53,8 +45,6 @@ export interface RoundsEncounterProps {
   findings: EncounterFinding[];
   problems: ProblemProp[];
   priorAnswers: PriorAnswer[];
-  /** A quiet day's retrieval question, when the schedule has one due. */
-  review: ReviewPrompt | null;
   /** True when the day asks nothing beyond acknowledging it. */
   quiet: boolean;
   dischargeEligible: boolean;
@@ -81,7 +71,6 @@ export function RoundsEncounter({
   findings,
   problems,
   priorAnswers,
-  review,
   quiet,
   dischargeEligible,
   showReferenceRanges,
@@ -128,37 +117,18 @@ export function RoundsEncounter({
 
         {/* --------------------------- the quiet day --------------------------- */}
         {quiet && !completed && !readOnly ? (
-          review ? (
-            <div>
-              <p className="mb-1.5 text-xs text-ink-500">
-                Nothing to change today. {review.conceptName} is due — from{" "}
-                {review.fromCaseTitle}.
-              </p>
-              <PromptCard
-                key={`review:${patientId}:${review.promptId}`}
-                patientId={patientId}
-                prompt={review.prompt}
-                label="Recall"
-                action={submitReviewAction}
-                ttsRate={audio.rate}
-                voiceUri={audio.voiceUri}
-                onGraded={() => onAnswered?.()}
-              />
-            </div>
-          ) : (
-            <Card className="px-3 py-3">
-              <p className="text-sm text-ink-700">Stable. Nothing to change today.</p>
-              <form action={continueRoundAction} className="mt-2">
-                <input type="hidden" name="patientId" value={patientId} />
-                <button
-                  type="submit"
-                  className="h-10 w-full rounded-lg border border-ink-200 text-sm font-medium text-ink-700"
-                >
-                  Agree, continue
-                </button>
-              </form>
-            </Card>
-          )
+          <Card className="px-3 py-3">
+            <p className="text-sm text-ink-700">Stable. Nothing to change today.</p>
+            <form action={continueRoundAction} className="mt-2">
+              <input type="hidden" name="patientId" value={patientId} />
+              <button
+                type="submit"
+                className="h-10 w-full rounded-lg border border-ink-200 text-sm font-medium text-ink-700"
+              >
+                Agree, continue
+              </button>
+            </form>
+          </Card>
         ) : null}
 
         {dischargeEligible && !completed ? <Badge tone="good">Discharge eligible</Badge> : null}

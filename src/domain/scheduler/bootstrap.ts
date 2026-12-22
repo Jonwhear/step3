@@ -26,7 +26,7 @@ import {
   seedHospitalRooms,
 } from "@/domain/rooms";
 import { getPreferences, resolveSchedulerTuning, SETTINGS_KEYS } from "@/domain/settings";
-import { DEMO_PATIENT_NAMES } from "@/content/demo/patientNames";
+import { pickPatientName } from "@/domain/patients/naming";
 import { seededUnit } from "@/lib/seededRandom";
 import { nowIso, todayIso, type IsoDate } from "@/lib/date";
 import { rankCandidates, type CandidateCase } from "./scoring";
@@ -149,7 +149,13 @@ export function bootstrapNewUserService(
 
     const patientId = createPatientInstance(db, {
       caseId: candidate.id,
-      patientName: pickName(candidate.id, today, usedNames),
+      patientName: pickPatientName(db, {
+        caseId: candidate.id,
+        today,
+        used: usedNames,
+        salt: "bootstrap",
+        userId: USER_ID,
+      }),
       roomNumber: room.roomNumber,
       roomId: room.id,
       locationType: "INPATIENT",
@@ -203,18 +209,6 @@ export function getBootstrapDate(db: Db): string | null {
   return getSettings(db)[SETTINGS_KEYS.bootstrapDate] ?? null;
 }
 
-function pickName(caseId: string, today: IsoDate, used: Set<string>): string {
-  const base = seededUnit(USER_ID, today, caseId, "bootstrap");
-  const pool = DEMO_PATIENT_NAMES;
-  for (let i = 0; i < pool.length; i += 1) {
-    const name = pool[(Math.floor(base * pool.length) + i) % pool.length] as string;
-    if (!used.has(name)) {
-      used.add(name);
-      return name;
-    }
-  }
-  return "Patient";
-}
 
 /** Used by the developer tools to re-run a bootstrap deliberately. */
 export function clearBootstrapMarker(db: Db): void {

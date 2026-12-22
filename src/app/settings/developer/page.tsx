@@ -5,6 +5,7 @@ import { SCHEDULER_CONFIG } from "@/config/scheduler";
 import { AppHeader } from "@/components/layout/AppHeader";
 import { PageShell } from "@/components/layout/PageShell";
 import { Card, EmptyState, SectionHeading, StatRow } from "@/components/ui";
+import { RenamePatients } from "./RenamePatients";
 import * as schema from "@/db/schema";
 import { INPATIENT_UNIT } from "@/config/hospital";
 import { listCaseSummaries } from "@/domain/content/cases";
@@ -346,6 +347,12 @@ export default function DeveloperPage() {
             <code className="rounded bg-ink-100 px-1">{APP_CONFIG.demo.seedVersion}</code>.
           </p>
           <DemoDataControls counts={counts} />
+        </section>
+
+        {/* ------------------------- patient identity ------------------------ */}
+        <section className="mt-6">
+          <SectionHeading>Patient names</SectionHeading>
+          <RenamePatients />
         </section>
 
         {/* --------------------------- audit trail --------------------------- */}

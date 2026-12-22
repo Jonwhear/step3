@@ -92,10 +92,3 @@ export function stop(): void {
   window.speechSynthesis.cancel();
 }
 
-export function isSpeaking(): boolean {
-  return speechSupported() && window.speechSynthesis.speaking;
-}
-
-export function isPaused(): boolean {
-  return speechSupported() && window.speechSynthesis.paused;
-}

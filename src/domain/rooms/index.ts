@@ -338,14 +338,6 @@ export function serviceNeighbours<T extends { id: string; roomId: string | null;
   };
 }
 
-/** Frees the room a patient is holding. Called on discharge. */
-export function releaseRoom(db: Db, patientId: string): void {
-  db.update(t.patientInstance)
-    .set({ roomId: null, locationType: "DISCHARGED" })
-    .where(eq(t.patientInstance.id, patientId))
-    .run();
-}
-
 /**
  * Backfills rooms for patients created before the map existed, matching on the
  * legacy free-text room number where possible so a V1 panel keeps its layout.

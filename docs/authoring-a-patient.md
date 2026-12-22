@@ -102,6 +102,21 @@ Code formats:
 }
 ```
 
+### patientSex and patientAgeYears — set both
+
+Technically optional. In practice **always write them**, because the app now
+names the patient from them.
+
+A synthetic patient is given a name from a roster, and the roster is filtered
+by the case's stated sex and age band. A case that leaves `patientSex` unset
+gets a name from the whole roster, so about half the time the chart is headed
+"Margaret Lewis" above prose that says "he" — which reads as a bug in the app
+and undermines everything else on the screen. `patientAgeYears` under 13 picks
+a child's name, and the chart header shows the age.
+
+The case validator warns when either is missing, and says so more loudly when
+the case's own prose uses gendered pronouns.
+
 ### careSetting
 
 Where the encounter happens. Optional, defaulting to `INPATIENT`, so content
@@ -364,7 +379,8 @@ write about *this* patient — "her creatinine has risen to 1.9 overnight", not
 - `correctKey` matches exactly one choice; no duplicate choice keys
 - every `problems[].options` array has ≥2 entries
 - every referenced `conceptCode`, `actionCode` and `labCode` resolves (§7)
-- `patientAgeYears` between 0 and 120; `patientSex` is `M` or `F`
+- `patientAgeYears` between 0 and 120; `patientSex` is `M` or `F` (both
+  optional, but a case missing either gets a validation warning — see §3)
 - every vital has a value; every imaging study has an impression
 
 ---
@@ -526,6 +542,11 @@ written before these notes import and run exactly as they did.
 - **§4 is the difficulty bar.** The part worth reading twice.
 
 **New in this revision**
+
+- **Write `patientSex` and `patientAgeYears` on every case** (§3). They now
+  choose the patient's name. Leaving them out is what produced charts headed
+  by a woman's name above a man's story. A missing one is a validation
+  warning.
 
 - **Unresolved action codes now refuse an import**, the way concepts and labs
   already did (§7). A pack that named forty actions it did not carry used to

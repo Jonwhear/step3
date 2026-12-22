@@ -55,10 +55,6 @@ export function resolveFindingAsset(path: string | null | undefined): string | n
   return path ? assetUrl(ASSET_ROOTS.findings, path) : null;
 }
 
-export function resolveLectureAsset(path: string | null | undefined): string | null {
-  return path ? assetUrl(ASSET_ROOTS.lectures, path) : null;
-}
-
 /** Absolute paths are passed through; anything else is rooted under its scope. */
 function assetUrl(root: string, path: string): string {
   if (path.startsWith("/") || path.startsWith("http")) return path;

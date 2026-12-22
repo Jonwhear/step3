@@ -60,13 +60,3 @@ export function overflowRoomSpec(index: number): RoomSpec {
   };
 }
 
-/** Ceiling on the ward once every overflow bed has been opened. */
-export const MAX_INPATIENT_ROOM_COUNT = INPATIENT_ROOM_COUNT + MAX_OVERFLOW_ROOMS;
-
-export const ROOM_TYPE_LABELS: Record<RoomSpec["roomType"], string> = {
-  INPATIENT: "Inpatient",
-  ED: "Emergency",
-  TRAUMA: "Trauma bay",
-  BOARDING: "Boarding",
-  HALLWAY: "Hallway",
-};

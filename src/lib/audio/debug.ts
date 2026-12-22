@@ -39,8 +39,3 @@ export function getAudioDebug(): AudioDebugSnapshot | null {
   return snapshot;
 }
 
-/** Cleared when the last player unmounts so the inspector never lies. */
-export function clearAudioDebug(): void {
-  snapshot = null;
-  for (const listener of listeners) listener();
-}

@@ -42,10 +42,6 @@ export function daysBetween(from: IsoDate, to: IsoDate): number {
   return Math.round((b - a) / 86_400_000);
 }
 
-export function isOnOrBefore(a: IsoDate, b: IsoDate): boolean {
-  return a <= b;
-}
-
 export function isWithin(iso: IsoDate, start: IsoDate, end: IsoDate): boolean {
   return iso >= start && iso <= end;
 }

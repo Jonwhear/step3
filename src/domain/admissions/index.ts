@@ -24,7 +24,7 @@ import {
   remainingOverflowCapacity,
 } from "@/domain/rooms";
 import { getPreferences, resolveSchedulerTuning } from "@/domain/settings";
-import { DEMO_PATIENT_NAMES } from "@/content/demo/patientNames";
+import { pickPatientName } from "@/domain/patients/naming";
 import { seededUnit } from "@/lib/seededRandom";
 import type { IsoDate } from "@/lib/date";
 
@@ -241,7 +241,13 @@ export function admitFromEd(
     return { ok: false, error: "Every inpatient bed, including overflow, is occupied." };
   }
 
-  const patientName = pickName(db, caseId, today);
+  const patientName = pickPatientName(db, {
+    caseId,
+    today,
+    used: new Set(listActivePanel(db).map((p) => p.patientName)),
+    salt: "ed-identity",
+    userId: USER_ID,
+  });
   const patientId = createPatientInstance(db, {
     caseId,
     patientName,
@@ -261,14 +267,3 @@ export function admitFromEd(
   };
 }
 
-/** Deterministic name that does not collide with anyone already on service. */
-function pickName(db: Db, caseId: string, today: IsoDate): string {
-  const used = new Set(listActivePanel(db).map((p) => p.patientName));
-  const base = seededUnit(USER_ID, today, caseId, "ed-identity");
-  for (let i = 0; i < DEMO_PATIENT_NAMES.length; i += 1) {
-    const index = (Math.floor(base * DEMO_PATIENT_NAMES.length) + i) % DEMO_PATIENT_NAMES.length;
-    const candidate = DEMO_PATIENT_NAMES[index] as string;
-    if (!used.has(candidate)) return candidate;
-  }
-  return "Patient";
-}

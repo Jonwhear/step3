@@ -64,17 +64,6 @@ export function listStudyEvents(db: Db, limit = 200): t.StudyEventRow[] {
     .all();
 }
 
-export function listStudyEventsForPatient(db: Db, patientId: string): t.StudyEventRow[] {
-  return db
-    .select()
-    .from(t.studyEvent)
-    .where(
-      and(eq(t.studyEvent.userId, USER_ID), eq(t.studyEvent.patientInstanceId, patientId)),
-    )
-    .orderBy(asc(t.studyEvent.createdAt))
-    .all();
-}
-
 /* --------------------------------- queries -------------------------------- */
 
 export function getPatient(db: Db, id: string): t.PatientInstanceRow | null {
@@ -150,16 +139,6 @@ export function listRoundsDue(db: Db, today: IsoDate = todayIso()): t.PatientIns
 
 export function countActivePanel(db: Db): number {
   return listActivePanel(db).length;
-}
-
-/** Every case that has ever been assigned to this learner. */
-export function listAssignedCaseIds(db: Db): string[] {
-  return db
-    .select({ caseId: t.patientInstance.caseId })
-    .from(t.patientInstance)
-    .where(eq(t.patientInstance.userId, USER_ID))
-    .all()
-    .map((r) => r.caseId);
 }
 
 /* -------------------------------- mutations ------------------------------- */
@@ -287,13 +266,6 @@ export function touchPatient(
     .run();
 }
 
-export function setPatientState(db: Db, id: string, state: PatientState): void {
-  db.update(t.patientInstance)
-    .set({ state })
-    .where(eq(t.patientInstance.id, id))
-    .run();
-}
-
 /** Handoff acceptance: PENDING_HANDOFF -> ON_SERVICE. */
 export function acceptHandoffPatient(
   db: Db,
@@ -418,15 +390,6 @@ export function recordPatientAction(
       createdAt: nowIso(),
     })
     .run();
-}
-
-export function listRevealedFindingIds(db: Db, patientId: string): string[] {
-  return db
-    .select({ findingId: t.patientRevealedFinding.findingId })
-    .from(t.patientRevealedFinding)
-    .where(eq(t.patientRevealedFinding.patientInstanceId, patientId))
-    .all()
-    .map((r) => r.findingId);
 }
 
 export function revealFindings(db: Db, patientId: string, findingIds: readonly string[]): void {

@@ -15,7 +15,6 @@ import { INPATIENT_UNIT } from "@/config/hospital";
 import { SCHEDULER_CONFIG } from "@/config/scheduler";
 import type { Db } from "@/db/client";
 import * as t from "@/db/schema";
-import { DEMO_PATIENT_NAMES } from "@/content/demo/patientNames";
 import {
   BEDDED_CARE_SETTINGS,
   type CareSetting,
@@ -41,6 +40,7 @@ import {
 } from "@/domain/rooms";
 import { getPreferences, resolveSchedulerTuning } from "@/domain/settings";
 import { nowIso, todayIso, type IsoDate } from "@/lib/date";
+import { pickPatientName } from "@/domain/patients/naming";
 import { seededUnit } from "@/lib/seededRandom";
 import { chooseEntryMode, type EntryModeDecision } from "./entryMode";
 import {
@@ -183,31 +183,6 @@ export function getSchedulerDebug(db: Db, date: IsoDate = todayIso()): Scheduler
   }
 }
 
-/**
- * Deterministically picks a name for a new demo patient, avoiding collisions
- * with anyone currently on the panel. The *room* is no longer chosen here:
- * physical rooms come from the hospital map (spec §29), which is what makes
- * double-booking impossible.
- */
-function assignPatientName(
-  caseId: string,
-  today: IsoDate,
-  usedNames: Set<string>,
-): string {
-  const base = seededUnit(USER_ID, today, caseId, "identity");
-
-  let patientName = DEMO_PATIENT_NAMES[0] ?? "Patient";
-  for (let i = 0; i < DEMO_PATIENT_NAMES.length; i += 1) {
-    const index = (Math.floor(base * DEMO_PATIENT_NAMES.length) + i) % DEMO_PATIENT_NAMES.length;
-    const candidate = DEMO_PATIENT_NAMES[index] as string;
-    if (!usedNames.has(candidate)) {
-      patientName = candidate;
-      break;
-    }
-  }
-  usedNames.add(patientName);
-  return patientName;
-}
 
 /**
  * Runs the scheduler for `today` if it has not already run.
@@ -445,7 +420,13 @@ export function runDailyScheduler(
       };
     }
 
-    const patientName = assignPatientName(candidate.id, today, usedNames);
+    const patientName = pickPatientName(db, {
+      caseId: candidate.id,
+      today,
+      used: usedNames,
+      salt: "identity",
+      userId: USER_ID,
+    });
     const patientId = createPatientInstance(db, {
       caseId: candidate.id,
       patientName,

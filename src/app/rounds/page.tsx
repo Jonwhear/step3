@@ -36,15 +36,20 @@ export default function RoundsPage() {
         today: session.today,
       });
 
-      // Age is embedded in the opening line rather than stored separately.
+      // The stored age where the case has one. The regex is the fallback for
+      // content authored before the field existed, and only that: two screens
+      // reading a patient's age from two places is how they come to disagree.
       const ageMatch = /(\d{1,3})[- ]?(?:year|month)[- ]old/.exec(template.admissionOpening);
+      const age = template.patientAgeYears
+        ? `${template.patientAgeYears}`
+        : (ageMatch?.[0] ?? "");
 
       return {
         patientId: encounter.patientId,
         patientName: encounter.patientName,
         initials: initialsFor(patient.patientName),
         roomNumber: encounter.roomNumber,
-        age: ageMatch?.[0] ?? "",
+        age,
         diagnosis: encounter.diagnosis ?? "Undifferentiated",
         hospitalDay: encounter.hospitalDay,
         status: encounter.status,
@@ -58,7 +63,6 @@ export default function RoundsPage() {
         imaging: encounter.imaging,
         findings: encounter.findings,
         priorAnswers: encounter.priorAnswers,
-        review: encounter.review,
         quiet: encounter.quiet,
         problems: encounter.problems.map((problem) => ({
           id: problem.id,

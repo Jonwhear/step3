@@ -186,21 +186,6 @@ export function getWeakConcepts(db: Db): string[] {
     .map((s) => s.conceptId);
 }
 
-/** Concept ids with no recorded exposure at all. */
-export function getUnseenConceptIds(db: Db): string[] {
-  const seen = new Set(
-    listConceptStates(db)
-      .filter((s) => s.masteryLevel > MASTERY_LEVELS.UNSEEN)
-      .map((s) => s.conceptId),
-  );
-  return db
-    .select({ id: t.concept.id })
-    .from(t.concept)
-    .all()
-    .filter((r) => !seen.has(r.id))
-    .map((r) => r.id);
-}
-
 void inArray;
 void or;
 void isNull;

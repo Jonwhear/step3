@@ -26,15 +26,6 @@ export function listActions(db: Db): ActionDef[] {
     .map(toActionDef);
 }
 
-export function getAction(db: Db, actionCode: string): ActionDef | null {
-  const row = db
-    .select()
-    .from(t.actionDefinition)
-    .where(eq(t.actionDefinition.actionCode, actionCode))
-    .get();
-  return row ? toActionDef(row) : null;
-}
-
 function toActionDef(row: t.ActionDefinitionRow): ActionDef {
   let synonyms: string[] = [];
   try {

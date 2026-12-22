@@ -72,6 +72,23 @@ export function validateCase(db: Db, caseId: string): ValidationResult {
     error("BAD_SEX", `Patient sex "${template.patientSex}" is not a recognised value.`);
   }
 
+  // Both of these now choose the patient's name. A case whose prose says "he"
+  // but states no sex gets named from the whole roster, so half the time the
+  // chart is headed by a woman's name above a man's story.
+  if (!template.patientSex) {
+    const prose = `${template.admissionOpening} ${template.handoffScript}`;
+    const gendered = /\b(he|him|his|she|her|hers)\b/i.test(prose);
+    warn(
+      "NO_PATIENT_SEX",
+      gendered
+        ? "The case uses gendered pronouns but states no patientSex, so the patient may be given a name that contradicts its own text."
+        : "The case states no patientSex, which is used to name the patient.",
+    );
+  }
+  if (template.patientAgeYears === null) {
+    warn("NO_PATIENT_AGE", "The case states no patientAgeYears, which the header and the roster read.");
+  }
+
   /* ----------------------------- concepts -------------------------------- */
   const caseConceptIds = db
     .select({ conceptId: t.caseConcept.conceptId })

@@ -260,7 +260,6 @@ export default async function PatientPage({
               findings={encounter.findings}
               problems={problems}
               priorAnswers={encounter.priorAnswers}
-              review={encounter.review}
               quiet={encounter.quiet}
               dischargeEligible={encounter.dischargeEligible}
               showReferenceRanges={prefs.labs.showReferenceRanges}
